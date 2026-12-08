@@ -335,43 +335,66 @@ static void WriteDeterministicTarGzip(
     string outputPath,
     StringComparison comparison)
 {
-    using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-    using var gzip = new GZipStream(output, CompressionLevel.SmallestSize, leaveOpen: false);
-    using var writer = new TarWriter(gzip, TarEntryFormat.Pax, leaveOpen: false);
-    foreach (var item in entries.OrderBy(entry => entry.Path, StringComparer.Ordinal))
+    var tempTarPath = outputPath + ".tar.tmp." + Guid.NewGuid().ToString("N");
+    try
     {
-        using var source = new FileStream(
-            ResolveArtifactFile(artifactRoot, item.Path, comparison),
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
+        using var tarStream = new FileStream(
+            tempTarPath,
+            FileMode.CreateNew,
+            FileAccess.ReadWrite,
+            FileShare.None,
             65_536,
-            FileOptions.SequentialScan);
-        using var verifier = new VerifiedHashStream(source, item);
-        var executable = item.Path is "VibeSnake.x86_64" or "VibeSnake.sh";
-        var entry = new PaxTarEntry(TarEntryType.RegularFile, item.Path)
+            FileOptions.DeleteOnClose);
+        using (var writer = new TarWriter(tarStream, TarEntryFormat.Pax, leaveOpen: true))
         {
-            DataStream = verifier,
-            ModificationTime = DateTimeOffset.UnixEpoch,
-            Uid = 0,
-            Gid = 0,
-            UserName = string.Empty,
-            GroupName = string.Empty,
-            Mode = executable
-                ? UnixFileMode.UserRead
-                    | UnixFileMode.UserWrite
-                    | UnixFileMode.UserExecute
-                    | UnixFileMode.GroupRead
-                    | UnixFileMode.GroupExecute
-                    | UnixFileMode.OtherRead
-                    | UnixFileMode.OtherExecute
-                : UnixFileMode.UserRead
-                    | UnixFileMode.UserWrite
-                    | UnixFileMode.GroupRead
-                    | UnixFileMode.OtherRead,
-        };
-        writer.WriteEntry(entry);
-        verifier.VerifyCompleted();
+            foreach (var item in entries.OrderBy(entry => entry.Path, StringComparer.Ordinal))
+            {
+                using var source = new FileStream(
+                    ResolveArtifactFile(artifactRoot, item.Path, comparison),
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read,
+                    65_536,
+                    FileOptions.SequentialScan);
+                using var verifier = new VerifiedHashStream(source, item);
+                var executable = item.Path is "VibeSnake.x86_64" or "VibeSnake.sh";
+                var entry = new PaxTarEntry(TarEntryType.RegularFile, item.Path)
+                {
+                    DataStream = verifier,
+                    ModificationTime = DateTimeOffset.UnixEpoch,
+                    Uid = 0,
+                    Gid = 0,
+                    UserName = string.Empty,
+                    GroupName = string.Empty,
+                    Mode = executable
+                        ? UnixFileMode.UserRead
+                            | UnixFileMode.UserWrite
+                            | UnixFileMode.UserExecute
+                            | UnixFileMode.GroupRead
+                            | UnixFileMode.GroupExecute
+                            | UnixFileMode.OtherRead
+                            | UnixFileMode.OtherExecute
+                        : UnixFileMode.UserRead
+                            | UnixFileMode.UserWrite
+                            | UnixFileMode.GroupRead
+                            | UnixFileMode.OtherRead,
+                };
+                writer.WriteEntry(entry);
+                verifier.VerifyCompleted();
+            }
+        }
+
+        tarStream.Position = 0;
+        using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var gzip = new GZipStream(output, CompressionLevel.SmallestSize, leaveOpen: false);
+        tarStream.CopyTo(gzip);
+    }
+    finally
+    {
+        if (File.Exists(tempTarPath))
+        {
+            File.Delete(tempTarPath);
+        }
     }
 }
 
