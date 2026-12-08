@@ -4299,9 +4299,7 @@ public partial class Main : Node2D
         }
 
         var seed = NextFreshLocalSeed();
-        var run = _run is { Status: not RunStatus.Running } terminalRun
-            ? terminalRun.Restart(seed)
-            : SnakeRun.Create(seed, SelectedRunConfig());
+        var run = SnakeRun.Create(seed, SelectedRunConfig());
         BeginPreparedRun(
             run,
             ScoreRunContextCatalog.NormalHuman,
@@ -4636,6 +4634,7 @@ public partial class Main : Node2D
         }
 
         ShellTransitions.EnsureTransition(from, to);
+        _ = AdvanceRunHudClock();
         _paused = paused;
     }
 

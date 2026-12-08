@@ -233,6 +233,9 @@ public sealed partial class SnakeRun
     public void ApplyProfileUnlocks(IReadOnlySet<string>? unlockedIds) =>
         _profileUnlockedAchievements = unlockedIds;
 
+    internal IReadOnlySet<string>? ProfileUnlockedAchievements =>
+        _profileUnlockedAchievements;
+
     public int TicksSinceLastFood { get; private set; }
 
     public int HungerTicksRemaining { get; private set; }
@@ -342,14 +345,14 @@ public sealed partial class SnakeRun
         {
             VisibilityTicksRemaining: > 1,
         };
-        var shieldRemainsAfterLifecycle = ShieldTicksRemaining > 1;
+        var shieldBlocksSpawn = !_config.EnablePowerDecisionOffers && ShieldTicksRemaining > 1;
         var spawnClockReachesInterval =
             _config.PowerSpawnIntervalTicks > 0
             && PowerSpawnTicksElapsed + 1 >= _config.PowerSpawnIntervalTicks;
         if (
             spawnClockReachesInterval
             && !pickupRemainsAfterLifecycle
-            && !shieldRemainsAfterLifecycle)
+            && !shieldBlocksSpawn)
         {
             // SpawnPower makes one occupancy pass and one selection pass.
             // Geodesic preference can miss, then a full occupancy fallback
@@ -372,7 +375,20 @@ public sealed partial class SnakeRun
         var nextHead = Head
             .Add(nextDirection.Offset())
             .Wrap(_config.Width, _config.Height);
-        if (Food == nextHead && _body.Count + 1L < gridCells)
+        var expectedFood = Food;
+        if (expectedFood is { } currentFood && MagnetTicksRemaining > 1)
+        {
+            var dx = ShortestWrappedAxisStep(currentFood.X, Head.X, _config.Width);
+            var dy = ShortestWrappedAxisStep(currentFood.Y, Head.Y, _config.Height);
+            var pulled = new GridPoint(currentFood.X + dx, currentFood.Y + dy)
+                .Wrap(_config.Width, _config.Height);
+            if (!IsCellBlockedForContent(pulled))
+            {
+                expectedFood = pulled;
+            }
+        }
+
+        if (expectedFood == nextHead && _body.Count + 1L < gridCells)
         {
             // Eating performs at most one complete free-cell selection pass.
             workUnits += gridCells;
@@ -534,7 +550,9 @@ public sealed partial class SnakeRun
         AdvancePowerSpawnClock(nextHead, ref events, orderedEvents);
         var ateFood = Food == nextHead;
         var grows = ateFood && !HasGluttony;
-        var movesOntoDepartingTail = !grows && nextHead == _body[0];
+        var tailVacatesCell = !grows
+            && nextHead == _body[0]
+            && _body.IndexOf(nextHead, 1) < 0;
         if (!ateFood && _config.EnableStarvation)
         {
             var hungerBefore = HungerTicksRemaining;
@@ -551,7 +569,7 @@ public sealed partial class SnakeRun
 
         var hitsObstacle = _detachedOccupied.Contains(nextHead);
         var bodyCollision =
-            (_occupied.Contains(nextHead) || hitsObstacle) && !movesOntoDepartingTail;
+            (_occupied.Contains(nextHead) && !tailVacatesCell) || hitsObstacle;
         if (bodyCollision && !HasPhaseShift)
         {
             if (wrapped)
