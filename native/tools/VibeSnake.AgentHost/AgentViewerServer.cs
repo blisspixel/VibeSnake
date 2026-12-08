@@ -37,7 +37,7 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
     private readonly byte[] _accessTokenBytes;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Task _serverTask;
-    private bool _disposed;
+    private int _disposed;
 
     public AgentViewerServer(string pipeName, byte[] accessTokenBytes)
     {
@@ -77,17 +77,16 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
     public bool TryPublish(AgentViewerFrameV9 frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        return !_disposed && _frames.Writer.TryWrite(frame);
+        return Volatile.Read(ref _disposed) == 0 && _frames.Writer.TryWrite(frame);
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         _frames.Writer.TryComplete();
         _shutdown.Cancel();
         var completed = false;
@@ -100,14 +99,21 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
         {
             completed = true;
         }
-        finally
-        {
-            if (completed)
-            {
-                CryptographicOperations.ZeroMemory(_accessTokenBytes);
-            }
 
+        if (completed)
+        {
+            CryptographicOperations.ZeroMemory(_accessTokenBytes);
             _shutdown.Dispose();
+        }
+        else
+        {
+            _ = _serverTask.ContinueWith(
+                _ =>
+                {
+                    CryptographicOperations.ZeroMemory(_accessTokenBytes);
+                    _shutdown.Dispose();
+                },
+                TaskScheduler.Default);
         }
     }
 
@@ -117,7 +123,14 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
         RandomNumberGenerator.Fill(nameBytes);
         var pipeName = "vs_" + Convert.ToHexString(nameBytes).ToLowerInvariant();
         var token = RandomNumberGenerator.GetBytes(32);
-        return new AgentViewerServer(pipeName, token);
+        try
+        {
+            return new AgentViewerServer(pipeName, token);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(token);
+        }
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)

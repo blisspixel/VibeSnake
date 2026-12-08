@@ -1041,9 +1041,15 @@ public sealed class OptionalPackStore
         var path = ResolveChildPath(_packsRoot, LockFileName);
         try
         {
-            if (File.Exists(path) || Directory.Exists(path))
+            try
             {
                 RejectReparsePoint(path, "Optional pack store lock");
+            }
+            catch (FileNotFoundException)
+            {
+            }
+            catch (DirectoryNotFoundException)
+            {
             }
             if (Directory.Exists(path))
             {

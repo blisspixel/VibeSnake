@@ -77,11 +77,14 @@ public sealed class LocalDiagnostics
         }
 
         Directory.CreateDirectory(DiagnosticsDirectory);
+        ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+        ProfileDocumentWriter.RejectReparsePoint(DiagnosticsDirectory);
         var timestamp = timeProvider.GetUtcNow().UtcDateTime;
         var fileName = string.Create(
             CultureInfo.InvariantCulture,
-            $"{timestamp:yyyyMMdd'T'HHmmss'Z'}_{SanitizeToken(exception.GetType().Name)}{ReportFileExtension}");
+            $"{timestamp:yyyyMMdd'T'HHmmss'Z'}_{Truncate(SanitizeToken(exception.GetType().Name), 48)}{ReportFileExtension}");
         var path = Path.Combine(DiagnosticsDirectory, fileName);
+        ProfileDocumentWriter.RejectReparsePoint(path);
 
         var payload = new
         {
@@ -107,9 +110,7 @@ public sealed class LocalDiagnostics
         var json = JsonSerializer.Serialize(
             payload,
             ReportSerializerOptions) + "\n";
-        var temporaryPath = path + ".tmp";
-        File.WriteAllText(temporaryPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(temporaryPath, path, overwrite: true);
+        WriteReportAtomic(path, json);
         PruneOldReports();
         return path;
     }
@@ -160,11 +161,14 @@ public sealed class LocalDiagnostics
 
         timeProvider ??= TimeProvider.System;
         Directory.CreateDirectory(DiagnosticsDirectory);
+        ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+        ProfileDocumentWriter.RejectReparsePoint(DiagnosticsDirectory);
         var timestamp = timeProvider.GetUtcNow().UtcDateTime;
         var fileName = string.Create(
             CultureInfo.InvariantCulture,
-            $"{timestamp:yyyyMMdd'T'HHmmss'Z'}_{SanitizeToken(campaignId)}_{SanitizeToken(modeId)}_step-{firstDivergentStep:D6}{DivergenceReportFileExtension}");
+            $"{timestamp:yyyyMMdd'T'HHmmss'Z'}_{Truncate(SanitizeToken(campaignId), 32)}_{Truncate(SanitizeToken(modeId), 32)}_step-{firstDivergentStep:D6}{DivergenceReportFileExtension}");
         var path = Path.Combine(DiagnosticsDirectory, fileName);
+        ProfileDocumentWriter.RejectReparsePoint(path);
         var boundedCommands = recentCommands
             .TakeLast(MaximumRecentCommands)
             .Select(command => Truncate(SanitizeMessage(command), MaximumCommandCharacters))
@@ -192,12 +196,7 @@ public sealed class LocalDiagnostics
         var json = JsonSerializer.Serialize(
             payload,
             ReportSerializerOptions) + "\n";
-        var temporaryPath = path + ".tmp";
-        File.WriteAllText(
-            temporaryPath,
-            json,
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(temporaryPath, path, overwrite: true);
+        WriteReportAtomic(path, json);
         PruneOldReports();
         return path;
     }
@@ -278,25 +277,84 @@ public sealed class LocalDiagnostics
         return builder.ToString();
     }
 
-    private static string SanitizeMessage(string value)
+    private static void WriteReportAtomic(string path, string json)
+    {
+        var temporaryPath = path + $".tmp-{Guid.NewGuid():N}";
+        try
+        {
+            File.WriteAllText(
+                temporaryPath,
+                json,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            ProfileDocumentWriter.RejectReparsePoint(path);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporaryPath))
+                {
+                    File.Delete(temporaryPath);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    private string SanitizeMessage(string value)
     {
         // Strip absolute filesystem paths so crash reports stay support-safe offline.
-        var sanitized = value.Replace('\\', '/');
-        sanitized = Regex.Replace(
-            sanitized,
-            "[A-Za-z]:/[^\\s\"']+",
-            "<path>",
-            RegexOptions.CultureInvariant);
-        sanitized = Regex.Replace(
-            sanitized,
-            "/(?:home|Users)/[^\\s\"']+",
-            "<path>",
-            RegexOptions.CultureInvariant);
-        sanitized = Regex.Replace(
-            sanitized,
-            "(?<![:A-Za-z0-9])/(?:[^/\\s\"']+/)*[^/\\s\"']+",
-            "<path>",
-            RegexOptions.CultureInvariant);
+        var bounded = value.Length > MaximumStackCharacters * 2
+            ? value[..(MaximumStackCharacters * 2)]
+            : value;
+        var sanitized = bounded.Replace('\\', '/');
+        var userRootSlash = UserDataRoot.Replace('\\', '/');
+        sanitized = sanitized.Replace(userRootSlash, "<path>", StringComparison.OrdinalIgnoreCase);
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(profile))
+        {
+            sanitized = sanitized.Replace(
+                profile.Replace('\\', '/'),
+                "<path>",
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        var timeout = TimeSpan.FromMilliseconds(200);
+        try
+        {
+            sanitized = Regex.Replace(
+                sanitized,
+                "//[^/\\s\"']+/[^\\s\"']+",
+                "<path>",
+                RegexOptions.CultureInvariant,
+                timeout);
+            sanitized = Regex.Replace(
+                sanitized,
+                "[A-Za-z]:/[^\\s\"']+",
+                "<path>",
+                RegexOptions.CultureInvariant,
+                timeout);
+            sanitized = Regex.Replace(
+                sanitized,
+                "/(?:home|Users)/[^\\s\"']+",
+                "<path>",
+                RegexOptions.CultureInvariant,
+                timeout);
+            sanitized = Regex.Replace(
+                sanitized,
+                "(?<![:A-Za-z0-9])/(?:[^/\\s\"']+/)*[^/\\s\"']+",
+                "<path>",
+                RegexOptions.CultureInvariant,
+                timeout);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return "<redacted>";
+        }
+
         return sanitized;
     }
 

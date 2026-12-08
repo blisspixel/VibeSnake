@@ -284,7 +284,13 @@ public sealed class AchievementsStore
 
         try
         {
-            return AchievementsDocument.Read(File.ReadAllText(AchievementsPath));
+            return AchievementsDocument.Read(ProfileDocumentWriter.ReadBoundedUtf8(AchievementsPath));
+        }
+        catch (InvalidDataException exception)
+        {
+            return new AchievementsLoadResult(
+                AchievementsLoadCode.InvalidJson,
+                "Achievements file exceeds safety bounds or is not valid UTF-8: " + exception.Message);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -267,114 +267,138 @@ public sealed class AgentPassportStore
         ArgumentNullException.ThrowIfNull(receipt);
         lock (_sync)
         {
-            var loaded = LoadLocked();
-            var document = loaded.Document;
-            if (loaded.Blocked)
-            {
-                return Refused(
-                    AgentPassportWriteCode.StoreUnavailable,
-                    "The stored passports could not be read or quarantined, so nothing was written.",
-                    loaded,
-                    receipt.Passport.AgentId);
-            }
-
-            if (!AgentExhibitionReceipt.HasCanonicalHash(receipt))
-            {
-                return Refused(
-                    AgentPassportWriteCode.NoVerifiedReceipt,
-                    "A receipt that cannot recompute its own canonical hashes is not a public record.",
-                    loaded,
-                    receipt.Passport.AgentId);
-            }
-
-            if (document.RecordedReceiptHashes.Contains(receipt.ReceiptHash, StringComparer.Ordinal))
-            {
-                return Refused(
-                    AgentPassportWriteCode.AlreadyRecorded,
-                    "This exhibition is already part of the agent's public record.",
-                    loaded,
-                    receipt.Passport.AgentId);
-            }
-
-            var records = document.Records.ToList();
-            var index = records.FindIndex(record => string.Equals(
-                record.AgentId,
-                receipt.Passport.AgentId,
-                StringComparison.Ordinal));
-            var created = index < 0;
-            if (created && records.Count >= AgentPassportDocumentV1.MaximumRecords)
-            {
-                return Refused(
-                    AgentPassportWriteCode.CapacityReached,
-                    $"The passport store already holds {AgentPassportDocumentV1.MaximumRecords} agents and will not drop one to make room.",
-                    loaded,
-                    receipt.Passport.AgentId);
-            }
-
-            if (!created
-                && records[index].ReceiptHashes.Count
-                    >= AgentPassportDocumentV1.MaximumRecordedReceiptsPerAgent)
-            {
-                return Refused(
-                    AgentPassportWriteCode.ReceiptLedgerFull,
-                    $"This agent already has {AgentPassportDocumentV1.MaximumRecordedReceiptsPerAgent} recorded exhibitions.",
-                    loaded,
-                    receipt.Passport.AgentId);
-            }
-
-            if (created)
-            {
-                records.Add(AgentPassportRecordV1.FromReceipt(receipt));
-            }
-            else
-            {
-                records[index] = records[index].WithReceipt(receipt);
-            }
-
-            var ledger = AgentPassportDocumentV1.RebuildLedger(records);
-
-            var candidate = document with
-            {
-                Records = records.AsReadOnly(),
-                RecordedReceiptHashes = ledger,
-            };
-            var payload = Serialize(candidate);
-            if (payload.Length > AgentPassportDocumentV1.MaximumBytes)
-            {
-                return Refused(
-                    AgentPassportWriteCode.StoreUnavailable,
-                    $"The passport store would exceed its {AgentPassportDocumentV1.MaximumBytes}-byte ceiling and was not written.",
-                    loaded,
-                    receipt.Passport.AgentId);
-            }
-
+            FileStream? processLock;
             try
             {
-                WriteAtomicLocked(payload);
+                processLock = AcquireProcessLock();
             }
             catch (Exception exception) when (
                 exception is IOException or UnauthorizedAccessException)
             {
-                return Refused(
+                return new AgentPassportWriteResultV1(
                     AgentPassportWriteCode.StoreUnavailable,
-                    "The passport store could not be written.",
-                    loaded,
-                    receipt.Passport.AgentId);
+                    "The passport store could not be locked.",
+                    Recorded: false,
+                    receipt.Passport.AgentId,
+                    Array.Empty<AgentPassportDropV1>(),
+                    RecoveredFromCorruption: false,
+                    BytesUsed: 0,
+                    BytesProjected: Serialize(AgentPassportDocumentV1.Empty).Length,
+                    StoredSchemaVersion: 0,
+                    AgentPassportDocumentV1.Empty);
             }
 
-            return new AgentPassportWriteResultV1(
-                created ? AgentPassportWriteCode.Created : AgentPassportWriteCode.Updated,
-                created
-                    ? "A public record was created for this agent."
-                    : "This exhibition was added to the agent's public record.",
-                Recorded: true,
-                receipt.Passport.AgentId,
-                Array.Empty<AgentPassportDropV1>(),
-                loaded.Recovered,
-                payload.Length,
-                payload.Length,
-                AgentPassportDocumentV1.CurrentSchemaVersion,
-                candidate);
+            using (processLock)
+            {
+                var loaded = LoadLocked();
+                var document = loaded.Document;
+                if (loaded.Blocked)
+                {
+                    return Refused(
+                        AgentPassportWriteCode.StoreUnavailable,
+                        "The stored passports could not be read or quarantined, so nothing was written.",
+                        loaded,
+                        receipt.Passport.AgentId);
+                }
+
+                if (!AgentExhibitionReceipt.HasCanonicalHash(receipt))
+                {
+                    return Refused(
+                        AgentPassportWriteCode.NoVerifiedReceipt,
+                        "A receipt that cannot recompute its own canonical hashes is not a public record.",
+                        loaded,
+                        receipt.Passport.AgentId);
+                }
+
+                if (document.RecordedReceiptHashes.Contains(receipt.ReceiptHash, StringComparer.Ordinal))
+                {
+                    return Refused(
+                        AgentPassportWriteCode.AlreadyRecorded,
+                        "This exhibition is already part of the agent's public record.",
+                        loaded,
+                        receipt.Passport.AgentId);
+                }
+
+                var records = document.Records.ToList();
+                var index = records.FindIndex(record => string.Equals(
+                    record.AgentId,
+                    receipt.Passport.AgentId,
+                    StringComparison.Ordinal));
+                var created = index < 0;
+                if (created && records.Count >= AgentPassportDocumentV1.MaximumRecords)
+                {
+                    return Refused(
+                        AgentPassportWriteCode.CapacityReached,
+                        $"The passport store already holds {AgentPassportDocumentV1.MaximumRecords} agents and will not drop one to make room.",
+                        loaded,
+                        receipt.Passport.AgentId);
+                }
+
+                if (!created
+                    && records[index].ReceiptHashes.Count
+                        >= AgentPassportDocumentV1.MaximumRecordedReceiptsPerAgent)
+                {
+                    return Refused(
+                        AgentPassportWriteCode.ReceiptLedgerFull,
+                        $"This agent already has {AgentPassportDocumentV1.MaximumRecordedReceiptsPerAgent} recorded exhibitions.",
+                        loaded,
+                        receipt.Passport.AgentId);
+                }
+
+                if (created)
+                {
+                    records.Add(AgentPassportRecordV1.FromReceipt(receipt));
+                }
+                else
+                {
+                    records[index] = records[index].WithReceipt(receipt);
+                }
+
+                var ledger = AgentPassportDocumentV1.RebuildLedger(records);
+
+                var candidate = document with
+                {
+                    Records = records.AsReadOnly(),
+                    RecordedReceiptHashes = ledger,
+                };
+                var payload = Serialize(candidate);
+                if (payload.Length > AgentPassportDocumentV1.MaximumBytes)
+                {
+                    return Refused(
+                        AgentPassportWriteCode.StoreUnavailable,
+                        $"The passport store would exceed its {AgentPassportDocumentV1.MaximumBytes}-byte ceiling and was not written.",
+                        loaded,
+                        receipt.Passport.AgentId);
+                }
+
+                try
+                {
+                    WriteAtomicLocked(payload);
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    return Refused(
+                        AgentPassportWriteCode.StoreUnavailable,
+                        "The passport store could not be written.",
+                        loaded,
+                        receipt.Passport.AgentId);
+                }
+
+                return new AgentPassportWriteResultV1(
+                    created ? AgentPassportWriteCode.Created : AgentPassportWriteCode.Updated,
+                    created
+                        ? "A public record was created for this agent."
+                        : "This exhibition was added to the agent's public record.",
+                    Recorded: true,
+                    receipt.Passport.AgentId,
+                    Array.Empty<AgentPassportDropV1>(),
+                    loaded.Recovered,
+                    payload.Length,
+                    payload.Length,
+                    AgentPassportDocumentV1.CurrentSchemaVersion,
+                    candidate);
+            }
         }
     }
 
@@ -395,80 +419,105 @@ public sealed class AgentPassportStore
 
         lock (_sync)
         {
-            var loaded = LoadLocked();
-            var document = loaded.Document;
-            if (loaded.Blocked)
+            FileStream? processLock = null;
+            if (Directory.Exists(_directory))
             {
-                return new AgentPassportForgetResultV1(
-                    AgentPassportForgetCode.StoreUnavailable,
-                    "The stored passports could not be read or quarantined, so nothing was removed.",
-                    Array.Empty<AgentPassportDropV1>(),
-                    RecoveredFromCorruption: false,
-                    loaded.BytesUsed,
-                    loaded.BytesProjected,
-                    loaded.StoredSchemaVersion,
-                    document);
+                try
+                {
+                    processLock = AcquireProcessLock();
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    return new AgentPassportForgetResultV1(
+                        AgentPassportForgetCode.StoreUnavailable,
+                        "The passport store could not be locked.",
+                        Array.Empty<AgentPassportDropV1>(),
+                        RecoveredFromCorruption: false,
+                        BytesUsed: 0,
+                        BytesProjected: Serialize(AgentPassportDocumentV1.Empty).Length,
+                        StoredSchemaVersion: 0,
+                        AgentPassportDocumentV1.Empty);
+                }
             }
 
-            var removed = document.Records
-                .Where(record => agentId is null
-                    || string.Equals(record.AgentId, agentId, StringComparison.Ordinal))
-                .Select(AgentPassportDropV1.FromRecord)
-                .ToArray();
-            if (removed.Length == 0)
+            using (processLock)
             {
+                var loaded = LoadLocked();
+                var document = loaded.Document;
+                if (loaded.Blocked)
+                {
+                    return new AgentPassportForgetResultV1(
+                        AgentPassportForgetCode.StoreUnavailable,
+                        "The stored passports could not be read or quarantined, so nothing was removed.",
+                        Array.Empty<AgentPassportDropV1>(),
+                        RecoveredFromCorruption: false,
+                        loaded.BytesUsed,
+                        loaded.BytesProjected,
+                        loaded.StoredSchemaVersion,
+                        document);
+                }
+
+                var removed = document.Records
+                    .Where(record => agentId is null
+                        || string.Equals(record.AgentId, agentId, StringComparison.Ordinal))
+                    .Select(AgentPassportDropV1.FromRecord)
+                    .ToArray();
+                if (removed.Length == 0)
+                {
+                    return new AgentPassportForgetResultV1(
+                        AgentPassportForgetCode.NotRecorded,
+                        agentId is null
+                            ? "No agent has a public record yet."
+                            : "That agent has no public record.",
+                        removed,
+                        loaded.Recovered,
+                        loaded.BytesUsed,
+                        loaded.BytesProjected,
+                        loaded.StoredSchemaVersion,
+                        document);
+                }
+
+                var kept = document.Records
+                    .Where(record => agentId is not null
+                        && !string.Equals(record.AgentId, agentId, StringComparison.Ordinal))
+                    .ToArray();
+                var candidate = document with
+                {
+                    Records = kept,
+                    RecordedReceiptHashes = AgentPassportDocumentV1.RebuildLedger(kept),
+                };
+                var payload = Serialize(candidate);
+                try
+                {
+                    WriteAtomicLocked(payload);
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    return new AgentPassportForgetResultV1(
+                        AgentPassportForgetCode.StoreUnavailable,
+                        "The passport store could not be written.",
+                        Array.Empty<AgentPassportDropV1>(),
+                        loaded.Recovered,
+                        loaded.BytesUsed,
+                        loaded.BytesProjected,
+                        loaded.StoredSchemaVersion,
+                        document);
+                }
+
                 return new AgentPassportForgetResultV1(
-                    AgentPassportForgetCode.NotRecorded,
+                    AgentPassportForgetCode.Forgotten,
                     agentId is null
-                        ? "No agent has a public record yet."
-                        : "That agent has no public record.",
+                        ? $"Every public record was removed ({removed.Length})."
+                        : "That agent's public record was removed.",
                     removed,
                     loaded.Recovered,
-                    loaded.BytesUsed,
-                    loaded.BytesProjected,
-                    loaded.StoredSchemaVersion,
-                    document);
+                    payload.Length,
+                    payload.Length,
+                    AgentPassportDocumentV1.CurrentSchemaVersion,
+                    candidate);
             }
-
-            var kept = document.Records
-                .Where(record => agentId is not null
-                    && !string.Equals(record.AgentId, agentId, StringComparison.Ordinal))
-                .ToArray();
-            var candidate = document with
-            {
-                Records = kept,
-                RecordedReceiptHashes = AgentPassportDocumentV1.RebuildLedger(kept),
-            };
-            var payload = Serialize(candidate);
-            try
-            {
-                WriteAtomicLocked(payload);
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException)
-            {
-                return new AgentPassportForgetResultV1(
-                    AgentPassportForgetCode.StoreUnavailable,
-                    "The passport store could not be written.",
-                    Array.Empty<AgentPassportDropV1>(),
-                    loaded.Recovered,
-                    loaded.BytesUsed,
-                    loaded.BytesProjected,
-                    loaded.StoredSchemaVersion,
-                    document);
-            }
-
-            return new AgentPassportForgetResultV1(
-                AgentPassportForgetCode.Forgotten,
-                agentId is null
-                    ? $"Every public record was removed ({removed.Length})."
-                    : "That agent's public record was removed.",
-                removed,
-                loaded.Recovered,
-                payload.Length,
-                payload.Length,
-                AgentPassportDocumentV1.CurrentSchemaVersion,
-                candidate);
         }
     }
 
@@ -524,7 +573,11 @@ public sealed class AgentPassportStore
             }
         }
         catch (Exception exception) when (
-            exception is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
+            exception is JsonException
+                or IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or InvalidOperationException)
         {
             loaded = null;
             wellFormed = false;
@@ -556,7 +609,9 @@ public sealed class AgentPassportStore
         try
         {
             using var document = JsonDocument.Parse(bytes);
-            return document.RootElement.TryGetProperty("schema_version", out var version)
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("schema_version", out var version)
+                && version.ValueKind == JsonValueKind.Number
                 && version.TryGetInt32(out var value)
                     ? value
                     : 0;
@@ -576,7 +631,7 @@ public sealed class AgentPassportStore
                 var candidate = attempt == 0
                     ? path + CorruptFileExtension
                     : $"{path}.{attempt}{CorruptFileExtension}";
-                if (File.Exists(candidate))
+                if (Path.Exists(candidate) || IsReparsePoint(candidate))
                 {
                     continue;
                 }
@@ -594,12 +649,12 @@ public sealed class AgentPassportStore
         }
     }
 
-    private void WriteAtomicLocked(byte[] payload)
+    private FileStream AcquireProcessLock()
     {
         Directory.CreateDirectory(_directory);
-        if (IsReparsePoint(_directory) || IsReparsePoint(DocumentPath))
+        if (IsReparsePoint(_directory))
         {
-            throw new IOException("Refusing to write through a symbolic link or junction.");
+            throw new IOException("Refusing to access a symbolic link or junction.");
         }
 
         var lockPath = Path.Combine(_directory, LockFileName);
@@ -608,11 +663,32 @@ public sealed class AgentPassportStore
             throw new IOException("Refusing to lock through a symbolic link or junction.");
         }
 
-        using var fileLock = new FileStream(
-            lockPath,
-            FileMode.OpenOrCreate,
-            FileAccess.ReadWrite,
-            FileShare.None);
+        var deadline = Environment.TickCount64 + 2_000;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(
+                    lockPath,
+                    FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None);
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                Thread.Sleep(10);
+            }
+        }
+    }
+
+    private void WriteAtomicLocked(byte[] payload)
+    {
+        Directory.CreateDirectory(_directory);
+        if (IsReparsePoint(_directory) || IsReparsePoint(DocumentPath))
+        {
+            throw new IOException("Refusing to write through a symbolic link or junction.");
+        }
+
         var temporary = Path.Combine(_directory, $"{TemporaryFileName}-{Guid.NewGuid():N}");
         try
         {
@@ -672,9 +748,21 @@ public sealed class AgentPassportStore
         }
     }
 
-    private static bool IsReparsePoint(string path) =>
-        (File.Exists(path) || Directory.Exists(path))
-        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
 
     private static void TryDeleteTemporary(string path)
     {

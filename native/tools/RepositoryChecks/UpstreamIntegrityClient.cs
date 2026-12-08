@@ -124,7 +124,12 @@ internal sealed class UpstreamIntegrityClient : IDisposable
             || !Uri.TryCreate(url, UriKind.Absolute, out var parsed)
             || !string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
             || string.IsNullOrEmpty(parsed.IdnHost)
-            || !string.IsNullOrEmpty(parsed.UserInfo))
+            || !string.IsNullOrEmpty(parsed.UserInfo)
+            || parsed.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+            || parsed.IsLoopback
+            || string.Equals(parsed.IdnHost, "localhost", StringComparison.OrdinalIgnoreCase)
+            || parsed.IdnHost.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+            || parsed.IdnHost.EndsWith(".internal", StringComparison.OrdinalIgnoreCase))
         {
             normalized = null!;
             return false;

@@ -90,7 +90,7 @@ internal sealed partial class RadioStreamPlayer : Node
         var snapshot = _policy.Snapshot;
         if (snapshot.Mode == RadioPlaybackMode.Paused)
         {
-            if (_loadedTrackId == snapshot.TrackId && _player.Playing)
+            if (_loadedTrackId == snapshot.TrackId && (_player.Playing || _player.StreamPaused))
             {
                 _player.StreamPaused = true;
             }
@@ -108,7 +108,7 @@ internal sealed partial class RadioStreamPlayer : Node
             return;
         }
 
-        if (_loadedTrackId == snapshot.TrackId && _player.Playing)
+        if (_loadedTrackId == snapshot.TrackId && (_player.Playing || _player.StreamPaused))
         {
             _player.StreamPaused = false;
             return;

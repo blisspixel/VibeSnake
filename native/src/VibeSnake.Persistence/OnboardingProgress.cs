@@ -226,7 +226,14 @@ public sealed class OnboardingStore
 
         try
         {
-            return OnboardingProgressDocument.Read(File.ReadAllText(OnboardingPath));
+            return OnboardingProgressDocument.Read(
+                ProfileDocumentWriter.ReadBoundedUtf8(OnboardingPath));
+        }
+        catch (InvalidDataException exception)
+        {
+            return new OnboardingLoadResult(
+                OnboardingLoadCode.InvalidJson,
+                "Onboarding file exceeds safety bounds or is not valid UTF-8: " + exception.Message);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -240,93 +247,38 @@ public sealed class OnboardingStore
     {
         ArgumentNullException.ThrowIfNull(document);
         var payload = document.SerializeCanonical();
-        EnsureExistingVersionsCanBeReplaced();
-        _writeOperations.CreateDirectory(UserDataRoot);
-        var temporaryPath = OnboardingPath + $".tmp-{Guid.NewGuid():N}";
-        try
-        {
-            _writeOperations.WriteAllText(
-                temporaryPath,
-                payload,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            EnsureExistingVersionsCanBeReplaced();
-            _writeOperations.Move(temporaryPath, OnboardingPath, overwrite: true);
-        }
-        finally
-        {
-            try
-            {
-                _writeOperations.Delete(temporaryPath);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                // Preserve the primary save result if owned staging cleanup fails.
-            }
-        }
+        ProfileDocumentWriter.Write(
+            OnboardingPath,
+            payload,
+            OnboardingProgressDocument.CurrentSchemaVersion,
+            _writeOperations,
+            EnsureTutorialRevisionCanBeReplaced);
     }
 
-    private void EnsureExistingVersionsCanBeReplaced()
+    private static void EnsureTutorialRevisionCanBeReplaced(string existingPayload)
     {
-        if (!File.Exists(OnboardingPath))
+        using var existing = JsonDocument.Parse(existingPayload);
+        if (existing.RootElement.ValueKind != JsonValueKind.Object)
         {
             return;
         }
 
-        JsonDocument existing;
-        try
+        var declarations = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in existing.RootElement.EnumerateObject())
         {
-            existing = JsonDocument.Parse(File.ReadAllText(OnboardingPath));
-        }
-        catch (JsonException)
-        {
-            // Explicit recovery may replace malformed JSON.
-            return;
-        }
-
-        using (existing)
-        {
-            if (existing.RootElement.ValueKind != JsonValueKind.Object)
+            if (property.Name != "tutorialRevision")
             {
-                return;
+                continue;
             }
 
-            var declarations = new HashSet<string>(StringComparer.Ordinal);
-            int? declaredVersion = null;
-            foreach (var property in existing.RootElement.EnumerateObject())
+            if (!declarations.Add(property.Name)
+                || property.Value.ValueKind != JsonValueKind.Number
+                || !property.Value.TryGetInt32(out var revision)
+                || revision != OnboardingProgressDocument.CurrentTutorialRevision)
             {
-                if (property.Name == "tutorialRevision")
-                {
-                    if (!declarations.Add(property.Name)
-                        || property.Value.ValueKind != JsonValueKind.Number
-                        || !property.Value.TryGetInt32(out var revision)
-                        || revision != OnboardingProgressDocument.CurrentTutorialRevision)
-                    {
-                        throw new InvalidOperationException(
-                            "Existing onboarding progress has unsupported or ambiguous tutorial revision metadata and was preserved. "
-                            + "Changes are available for this session only.");
-                    }
-
-                    continue;
-                }
-
-                if (property.Name is not ("schemaVersion" or "schema_version"))
-                {
-                    continue;
-                }
-
-                if (!declarations.Add(property.Name)
-                    || property.Value.ValueKind != JsonValueKind.Number
-                    || !property.Value.TryGetInt32(out var version)
-                    || version < 1
-                    || version > OnboardingProgressDocument.CurrentSchemaVersion
-                    || (declaredVersion is not null && declaredVersion != version))
-                {
-                    throw new InvalidOperationException(
-                        "Existing onboarding progress has unsupported or ambiguous schema metadata and was preserved. "
-                        + "Changes are available for this session only.");
-                }
-
-                declaredVersion = version;
+                throw new InvalidOperationException(
+                    "Existing onboarding progress has unsupported or ambiguous tutorial revision metadata and was preserved. "
+                    + "Changes are available for this session only.");
             }
         }
     }

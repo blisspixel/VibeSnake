@@ -497,13 +497,39 @@ public partial class Main : Node2D
         var automatedLaunchRequiresUserData = smokeTest
             || launchProbe
             || readmeCaptureDirectory is not null;
+        var acceptsUserDataOverride = automatedLaunchRequiresUserData;
 #if AGENT_ARENA_PREVIEW
         automatedLaunchRequiresUserData |= agentWatchSmoke;
+        acceptsUserDataOverride |= agentWatchSmoke
+            || agentWatchPipe is not null
+            || agentWatchExhibitions
+            || agentWatchQualification
+            || agentWatchPassports;
 #endif
         if (automatedLaunchRequiresUserData && smokeUserDataRoot is null)
         {
             throw new ArgumentException(
                 "Automated launch modes require an explicit --smoke-user-data-root path.");
+        }
+
+        if (smokeUserDataRoot is not null && !acceptsUserDataOverride)
+        {
+            throw new ArgumentException(
+                "--smoke-user-data-root requires an automated or preview launch mode.");
+        }
+
+        if (smokeUserDataRoot is not null)
+        {
+            smokeUserDataRoot = ValidateSafeLocalDirectoryPath(
+                smokeUserDataRoot,
+                "--smoke-user-data-root");
+        }
+
+        if (readmeCaptureDirectory is not null)
+        {
+            readmeCaptureDirectory = ValidateSafeLocalDirectoryPath(
+                readmeCaptureDirectory,
+                "--readme-capture-dir");
         }
 
         var userDataRoot = smokeUserDataRoot
@@ -2366,6 +2392,22 @@ public partial class Main : Node2D
                 personalBest.IsNewRecord,
                 newlyUnlocked);
         }
+        else if (_activeRunContext == ScoreRunContextCatalog.SeededChallenge)
+        {
+            newlyUnlocked = Array.Empty<string>();
+            var personalBest = UpdatePersonalBest(
+                _run,
+                ScoreRunContextCatalog.SeededChallenge);
+            UpdateScoreHistory(
+                _run,
+                recordedAtUtc,
+                ScoreRunContextCatalog.SeededChallenge);
+            _runEndSummary = RunEndSummary.Create(
+                _run,
+                personalBest.BestScore,
+                personalBest.IsNewRecord,
+                newlyUnlocked);
+        }
         else
         {
             throw new InvalidOperationException(
@@ -3817,6 +3859,11 @@ public partial class Main : Node2D
 
         _radioPlaybackVerificationReported = true;
         _radioPlaybackVerificationDueMilliseconds = null;
+        if (_radioPolicy?.Snapshot.IsAudible != true)
+        {
+            return;
+        }
+
         var runtime = _radioPlayer?.CaptureRuntimeSnapshot()
             ?? new RadioStreamRuntimeSnapshot(false, false, null, 0.0, "Decoder unavailable.");
         if (runtime.PlayerReady
@@ -4225,6 +4272,12 @@ public partial class Main : Node2D
         ArgumentNullException.ThrowIfNull(spectator);
         if (!spectator.IsComplete)
         {
+            return;
+        }
+
+        if (_replayOperation is not null || _queuedReplaySave is not null)
+        {
+            ShowReplayStatus("RUN START PAUSED: FINISHING THE CURRENT REPLAY OPERATION");
             return;
         }
 
@@ -5948,10 +6001,11 @@ public partial class Main : Node2D
         }
 
         _replayPlayback.Seek(Math.Clamp(tick, 0, _replayPlayback.StepCount));
-        _snakeMotionPresentation.Reset(PresentedExhibitionSnapshot().Body);
-        SyncVibeLevel(PresentedExhibitionSnapshot().ComboCount);
-        _rulesStepAccumulatorMilliseconds = 0.0;
         SyncAgentExhibitionStory();
+        var presented = PresentedExhibitionSnapshot();
+        _snakeMotionPresentation.Reset(presented.Body);
+        SyncVibeLevel(presented.ComboCount);
+        _rulesStepAccumulatorMilliseconds = 0.0;
     }
 
     private void SeekAgentExhibitionTurningPoint(int direction)
@@ -6093,6 +6147,12 @@ public partial class Main : Node2D
             return;
         }
 
+        if (_replayOperation is not null || _queuedReplaySave is not null)
+        {
+            ShowReplayStatus("RUN START PAUSED: FINISHING THE CURRENT REPLAY OPERATION");
+            return;
+        }
+
         var mode = RunModeCatalog.All.FirstOrDefault(
             candidate => string.Equals(candidate.Id, challenge.ModeId, StringComparison.Ordinal));
         if (mode is null)
@@ -6100,6 +6160,12 @@ public partial class Main : Node2D
             PlayCue(AudioCue.Back);
             return;
         }
+
+        _activeSpectatorChallenge = null;
+        _activeSpectatorChallengePersonalityId = null;
+        _activeSpectatorAiScore = 0;
+        _activeGhostRace = null;
+        _activeGhostSlot = null;
 
         // The score context comes from the challenge descriptor, which the
         // browse report built. This method cannot place an agent's line in an
@@ -7444,6 +7510,15 @@ public partial class Main : Node2D
 
         try
         {
+            if (!IsSafeLocalExistingDirectory(path))
+            {
+                _structuredLog?.Warning(
+                    "player-data",
+                    "Backup directory was refused because it is missing or linked.",
+                    eventCode: "backup_location_open_refused");
+                return;
+            }
+
             var openError = OS.ShellOpen(path);
             if (openError != Error.Ok)
             {
@@ -10030,7 +10105,7 @@ public partial class Main : Node2D
         var directoryOpened = false;
         try
         {
-            directoryOpened = OS.ShellOpen(path) == Error.Ok;
+            directoryOpened = IsSafeLocalExistingDirectory(path) && OS.ShellOpen(path) == Error.Ok;
         }
         catch (Exception)
         {
@@ -10404,7 +10479,12 @@ public partial class Main : Node2D
             return;
         }
 
-        if (_screenState == ScreenState.Replays
+        if (
+#if AGENT_ARENA_PREVIEW
+            (_screenState is ScreenState.Replays or ScreenState.AgentExhibitions)
+#else
+            _screenState == ScreenState.Replays
+#endif
             && _replayPlayback is not null
             && !_replayPlaybackPaused)
         {
@@ -10643,11 +10723,20 @@ public partial class Main : Node2D
             return;
         }
 
-        _agentViewerStatusId = AgentViewerStatusCopyId(_agentViewer.State);
-        _agentViewerFeedId = AgentViewerFeedCopyId(_agentViewer.State);
+        var nextStatusId = AgentViewerStatusCopyId(_agentViewer.State);
+        var nextFeedId = AgentViewerFeedCopyId(_agentViewer.State);
+        var statusChanged = !string.Equals(_agentViewerStatusId, nextStatusId, StringComparison.Ordinal)
+            || !string.Equals(_agentViewerFeedId, nextFeedId, StringComparison.Ordinal);
+        _agentViewerStatusId = nextStatusId;
+        _agentViewerFeedId = nextFeedId;
         if (!_agentViewer.TryTakeLatest(out var frame, out var coalescedFrames)
             || frame is null)
         {
+            if (statusChanged)
+            {
+                QueueRedraw();
+            }
+
             return;
         }
 
@@ -16244,32 +16333,147 @@ public partial class Main : Node2D
             new System.Text.UTF8Encoding(false));
     }
 
+    private static string ValidateSafeLocalDirectoryPath(string rawPath, string flagName)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)
+            || !System.IO.Path.IsPathFullyQualified(rawPath)
+            || rawPath.StartsWith(@"\\", StringComparison.Ordinal)
+            || rawPath.StartsWith("//", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"{flagName} must be an absolute local directory path.");
+        }
+
+        var full = System.IO.Path.GetFullPath(rawPath);
+        var root = System.IO.Path.GetPathRoot(full);
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (string.Equals(
+            full.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar),
+            root?.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar),
+            comparison))
+        {
+            throw new ArgumentException($"{flagName} must not be a filesystem root.");
+        }
+
+        var current = full;
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (OperatingSystem.IsMacOS()
+                && (string.Equals(current, "/var", StringComparison.Ordinal)
+                    || string.Equals(current, "/tmp", StringComparison.Ordinal)))
+            {
+                break;
+            }
+
+            try
+            {
+                if ((System.IO.File.GetAttributes(current) & System.IO.FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new ArgumentException(
+                        $"{flagName} must not be or traverse a symbolic link or junction.");
+                }
+            }
+            catch (System.IO.FileNotFoundException)
+            {
+            }
+            catch (System.IO.DirectoryNotFoundException)
+            {
+            }
+
+            var parent = System.IO.Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, comparison))
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        return full;
+    }
+
+    private static bool IsSafeLocalExistingDirectory(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)
+            || !System.IO.Path.IsPathFullyQualified(path)
+            || path.StartsWith(@"\\", StringComparison.Ordinal)
+            || path.StartsWith("//", StringComparison.Ordinal)
+            || !System.IO.Directory.Exists(path))
+        {
+            return false;
+        }
+
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var current = System.IO.Path.GetFullPath(path);
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (OperatingSystem.IsMacOS()
+                && (string.Equals(current, "/var", StringComparison.Ordinal)
+                    || string.Equals(current, "/tmp", StringComparison.Ordinal)))
+            {
+                break;
+            }
+
+            try
+            {
+                if ((System.IO.File.GetAttributes(current) & System.IO.FileAttributes.ReparsePoint) != 0)
+                {
+                    return false;
+                }
+            }
+            catch (Exception exception) when (
+                exception is System.IO.IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+
+            var parent = System.IO.Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, comparison))
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        return true;
+    }
+
     private static bool TryResolveCheckoutInventoryPath(out string inventoryPath)
     {
-        string[] candidates =
-        [
+        var candidates = new List<string>
+        {
             System.IO.Path.GetFullPath(
                 System.IO.Path.Combine(
                     AppContext.BaseDirectory,
                     "content_inventory.json")),
-            System.IO.Path.GetFullPath(
-                System.IO.Path.Combine(
-                    System.IO.Directory.GetCurrentDirectory(),
-                    "config",
-                    "content_inventory.json")),
-            System.IO.Path.GetFullPath(
-                System.IO.Path.Combine(
-                    System.IO.Directory.GetCurrentDirectory(),
-                    "..",
-                    "config",
-                    "content_inventory.json")),
-            System.IO.Path.GetFullPath(
-                System.IO.Path.Combine(
-                    ProjectSettings.GlobalizePath("res://"),
-                    "..",
-                    "config",
-                    "content_inventory.json")),
-        ];
+        };
+        if (OS.HasFeature("editor"))
+        {
+            candidates.Add(
+                System.IO.Path.GetFullPath(
+                    System.IO.Path.Combine(
+                        System.IO.Directory.GetCurrentDirectory(),
+                        "config",
+                        "content_inventory.json")));
+            candidates.Add(
+                System.IO.Path.GetFullPath(
+                    System.IO.Path.Combine(
+                        System.IO.Directory.GetCurrentDirectory(),
+                        "..",
+                        "config",
+                        "content_inventory.json")));
+            candidates.Add(
+                System.IO.Path.GetFullPath(
+                    System.IO.Path.Combine(
+                        ProjectSettings.GlobalizePath("res://"),
+                        "..",
+                        "config",
+                        "content_inventory.json")));
+        }
 
         foreach (var candidate in candidates)
         {

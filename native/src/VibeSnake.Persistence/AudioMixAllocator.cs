@@ -123,7 +123,7 @@ public sealed class AudioMixAllocator
                 "Cue was suppressed by its cooldown group.");
         }
 
-        var interrupted = new List<long>(1);
+        AudioVoiceLease? sameCueVictim = null;
         var sameCue = _active.Values
             .Where(lease => string.Equals(lease.CueId, request.CueId, StringComparison.Ordinal))
             .OrderBy(lease => lease.Priority)
@@ -132,28 +132,45 @@ public sealed class AudioMixAllocator
             .ToArray();
         if (sameCue.Length >= request.MaximumPolyphony)
         {
-            if (!TryInterrupt(request, sameCue[0], interrupted))
+            if (!CanInterrupt(request, sameCue[0]))
             {
                 return new AudioMixDecision(
                     AudioMixDecisionCode.SuppressedByPolyphony,
                     "Cue was suppressed by its per-cue polyphony limit.");
             }
+
+            sameCueVictim = sameCue[0];
         }
 
+        AudioVoiceLease? busVictim = null;
         var busVoices = _active.Values
-            .Where(lease => string.Equals(lease.Bus, request.Bus, StringComparison.Ordinal))
+            .Where(lease => string.Equals(lease.Bus, request.Bus, StringComparison.Ordinal)
+                && (sameCueVictim is null || lease.LeaseId != sameCueVictim.LeaseId))
             .OrderBy(lease => lease.Priority)
             .ThenBy(lease => lease.GrantedAtMilliseconds)
             .ThenBy(lease => lease.LeaseId)
             .ToArray();
         if (busVoices.Length >= _busCapacities[request.Bus])
         {
-            if (!TryInterrupt(request, busVoices[0], interrupted))
+            if (!CanInterrupt(request, busVoices[0]))
             {
                 return new AudioMixDecision(
                     AudioMixDecisionCode.SuppressedByPriority,
                     "Cue was suppressed because its bus is full of equal or higher priority voices.");
             }
+
+            busVictim = busVoices[0];
+        }
+
+        var interrupted = new List<long>(2);
+        if (sameCueVictim is not null && _active.Remove(sameCueVictim.LeaseId))
+        {
+            interrupted.Add(sameCueVictim.LeaseId);
+        }
+
+        if (busVictim is not null && _active.Remove(busVictim.LeaseId))
+        {
+            interrupted.Add(busVictim.LeaseId);
         }
 
         var lease = new AudioVoiceLease(
@@ -210,23 +227,8 @@ public sealed class AudioMixAllocator
         _nextLeaseId = 1;
     }
 
-    private bool TryInterrupt(
-        AudioMixRequest request,
-        AudioVoiceLease candidate,
-        List<long> interrupted)
-    {
-        if (!request.MayInterruptLowerPriority || request.Priority <= candidate.Priority)
-        {
-            return false;
-        }
-
-        if (_active.Remove(candidate.LeaseId))
-        {
-            interrupted.Add(candidate.LeaseId);
-        }
-
-        return true;
-    }
+    private static bool CanInterrupt(AudioMixRequest request, AudioVoiceLease candidate) =>
+        request.MayInterruptLowerPriority && request.Priority > candidate.Priority;
 
     private bool IsValid(AudioMixRequest request, out string failure)
     {

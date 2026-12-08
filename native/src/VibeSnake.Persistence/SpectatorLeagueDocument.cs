@@ -293,6 +293,13 @@ public sealed record SpectatorLeagueDocument(
             throw new InvalidDataException("Spectator league collection bounds are invalid.");
         }
 
+        if (document.Standings.Any(static item => item is null)
+            || document.Challenges.Any(static item => item is null)
+            || document.Rivalries.Any(static item => item is null))
+        {
+            throw new InvalidDataException("Spectator league collections cannot contain null entries.");
+        }
+
         var knownIds = AiPersonalityCatalog.BuiltIn
             .Select(item => item.Id)
             .ToHashSet(StringComparer.Ordinal);
@@ -337,7 +344,7 @@ public sealed record SpectatorLeagueDocument(
                 || rivalry.LeftWins < 0
                 || rivalry.RightWins < 0
                 || rivalry.Ties < 0
-                || rivalry.LeftWins + rivalry.RightWins + rivalry.Ties != rivalry.Matches
+                || (long)rivalry.LeftWins + rivalry.RightWins + rivalry.Ties != rivalry.Matches
                 || rivalry.LeftBestScore is < 0 or > SnakeRun.MaximumScore
                 || rivalry.RightBestScore is < 0 or > SnakeRun.MaximumScore)
             {
@@ -361,7 +368,7 @@ public sealed record SpectatorLeagueDocument(
             || entry.Wins < 0
             || entry.Losses < 0
             || entry.Ties < 0
-            || entry.Wins + entry.Losses + entry.Ties != entry.Matches
+            || (long)entry.Wins + entry.Losses + entry.Ties != entry.Matches
             || entry.BestScore is < 0 or > SnakeRun.MaximumScore
             || entry.TotalScore is < 0 or > ((long)SnakeRun.MaximumScore * MaximumCounter)
             || entry.BestSurvivalTicks < 0
@@ -379,7 +386,7 @@ public sealed record SpectatorLeagueDocument(
             || entry.HumanWins < 0
             || entry.AiWins < 0
             || entry.Ties < 0
-            || entry.HumanWins + entry.AiWins + entry.Ties != entry.Attempts
+            || (long)entry.HumanWins + entry.AiWins + entry.Ties != entry.Attempts
             || entry.HumanBestScore is < 0 or > SnakeRun.MaximumScore
             || entry.AiBestScore is < 0 or > SnakeRun.MaximumScore)
         {
@@ -589,7 +596,18 @@ public sealed class SpectatorLeagueStore
 
         try
         {
-            return SpectatorLeagueDocument.Read(File.ReadAllText(LeaguePath));
+            return SpectatorLeagueDocument.Read(
+                ProfileDocumentWriter.ReadBoundedUtf8(
+                    LeaguePath,
+                    SpectatorLeagueDocument.MaximumDocumentBytes));
+        }
+        catch (InvalidDataException exception)
+        {
+            return new SpectatorLeagueLoadResult(
+                exception.Message.Contains("exceeds", StringComparison.OrdinalIgnoreCase)
+                    ? SpectatorLeagueLoadCode.TooLarge
+                    : SpectatorLeagueLoadCode.InvalidJson,
+                "Spectator league file could not be read.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

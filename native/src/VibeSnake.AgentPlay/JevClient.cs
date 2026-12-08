@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
@@ -94,37 +95,54 @@ public sealed class JevClient
         };
         if (!string.IsNullOrWhiteSpace(key))
         {
-            request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+            var trimmedKey = key.Trim();
+            if (trimmedKey.Any(static character => char.IsControl(character) || char.IsWhiteSpace(character)))
+            {
+                throw new JevDecisionException(
+                    "Jev API key contains unsupported control or whitespace characters.");
+            }
+
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", trimmedKey);
+            key = trimmedKey;
         }
 
         HttpResponseMessage response;
+        string body;
         try
         {
-            response = await _http.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            response = _http is HttpClient httpClient
+                ? await httpClient.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    timeout.Token).ConfigureAwait(false)
+                : await _http.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            using (response)
+            {
+                body = await ReadBoundedAsync(response, key, timeout.Token).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.OK)
+                {
+                    throw new JevDecisionException(
+                        "Jev request failed with HTTP "
+                        + ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)
+                        + ": "
+                        + Redact(Truncate(body), key));
+                }
+            }
+        }
+        catch (JevDecisionException)
+        {
+            throw;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new JevDecisionException("Jev request timed out.");
         }
-        catch (HttpRequestException exception)
+        catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
             throw new JevDecisionException("Jev request failed before a response.", exception);
         }
 
-        using (response)
-        {
-            var body = await ReadBoundedAsync(response, key, timeout.Token).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK)
-            {
-                throw new JevDecisionException(
-                    "Jev request failed with HTTP "
-                    + ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)
-                    + ": "
-                    + Redact(Truncate(body), key));
-            }
-
-            return ParseAnswer(body, key);
-        }
+        return ParseAnswer(body, key);
     }
 
     private string BuildRequest(string stateJson, IReadOnlyList<string> legalActions)

@@ -32,7 +32,7 @@ public sealed class AgentViewerClient : IDisposable
     private long _lastPresentedSequence = -1;
     private AgentViewerClientState _state = AgentViewerClientState.Connecting;
     private string _status = "CONNECTING TO AGENT MATCH";
-    private bool _disposed;
+    private int _disposed;
 
     public AgentViewerClient(string pipeName, string accessToken)
     {
@@ -94,24 +94,32 @@ public sealed class AgentViewerClient : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         _shutdown.Cancel();
+        var completed = false;
         try
         {
-            _readerTask.Wait(TimeSpan.FromSeconds(1));
+            completed = _readerTask.Wait(TimeSpan.FromSeconds(1));
         }
         catch (AggregateException exception) when (
             exception.InnerExceptions.All(item => item is OperationCanceledException))
         {
+            completed = true;
         }
-        finally
+
+        if (completed)
         {
             _shutdown.Dispose();
+        }
+        else
+        {
+            _ = _readerTask.ContinueWith(
+                _ => _shutdown.Dispose(),
+                TaskScheduler.Default);
         }
     }
 

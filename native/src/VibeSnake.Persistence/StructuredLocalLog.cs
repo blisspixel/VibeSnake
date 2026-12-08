@@ -152,6 +152,9 @@ public sealed class StructuredLocalLog
         lock (_gate)
         {
             Directory.CreateDirectory(LogsDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(LogsDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(ActiveLogPath);
             RotateIfNeeded(Encoding.UTF8.GetByteCount(line));
             File.AppendAllText(
                 ActiveLogPath,
@@ -235,19 +238,52 @@ public sealed class StructuredLocalLog
         return builder.ToString();
     }
 
-    private static string SanitizeMessage(string value)
+    private string SanitizeMessage(string value)
     {
-        var sanitized = value.Replace('\\', '/');
-        sanitized = Regex.Replace(
-            sanitized,
-            "[A-Za-z]:/[^\\s\"']+",
+        var bounded = value.Length > MaximumMessageCharacters * 2
+            ? value[..(MaximumMessageCharacters * 2)]
+            : value;
+        var sanitized = bounded.Replace('\\', '/');
+        sanitized = sanitized.Replace(
+            UserDataRoot.Replace('\\', '/'),
             "<path>",
-            RegexOptions.CultureInvariant);
-        sanitized = Regex.Replace(
-            sanitized,
-            "/(?:home|Users)/[^\\s\"']+",
-            "<path>",
-            RegexOptions.CultureInvariant);
+            StringComparison.OrdinalIgnoreCase);
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(profile))
+        {
+            sanitized = sanitized.Replace(
+                profile.Replace('\\', '/'),
+                "<path>",
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        var timeout = TimeSpan.FromMilliseconds(200);
+        try
+        {
+            sanitized = Regex.Replace(
+                sanitized,
+                "//[^/\\s\"']+/[^\\s\"']+",
+                "<path>",
+                RegexOptions.CultureInvariant,
+                timeout);
+            sanitized = Regex.Replace(
+                sanitized,
+                "[A-Za-z]:/[^\\s\"']+",
+                "<path>",
+                RegexOptions.CultureInvariant,
+                timeout);
+            sanitized = Regex.Replace(
+                sanitized,
+                "/(?:home|Users)/[^\\s\"']+",
+                "<path>",
+                RegexOptions.CultureInvariant,
+                timeout);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return "<redacted>";
+        }
+
         sanitized = sanitized.Replace('\r', ' ').Replace('\n', ' ');
         return sanitized;
     }

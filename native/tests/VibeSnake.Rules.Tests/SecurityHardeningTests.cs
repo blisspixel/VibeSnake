@@ -1,4 +1,6 @@
 using System.IO.Pipes;
+using System.Net;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,14 +8,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using RepositoryChecks;
 using VibeSnake.AgentHost;
 using VibeSnake.AgentPlay;
 using VibeSnake.AgentViewer;
 using VibeSnake.Persistence;
+using VibeSnake.Rules;
 using Xunit;
 
 namespace VibeSnake.Rules.Tests;
 
+[Collection(AgentHostIntegrationGroup.Name)]
 public sealed class SecurityHardeningTests
 {
     [Fact]
@@ -139,16 +144,18 @@ public sealed class SecurityHardeningTests
                 await badPipe.WriteAsync(badBytes);
                 await badPipe.FlushAsync();
                 var buf = new byte[16];
-                _ = await badPipe.ReadAsync(buf);
+                using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                _ = await badPipe.ReadAsync(buf.AsMemory(), readCts.Token);
             }
-            catch (IOException)
+            catch (Exception exception) when (exception is IOException or OperationCanceledException)
             {
             }
         }
 
         // Second client presents the valid capability token and receives the frame.
+        await Task.Delay(50);
         using var client = new AgentViewerClient(pipeName, server.AccessToken);
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
         AgentViewerFrameV9? frame = null;
         while (DateTime.UtcNow < deadline && frame is null)
         {
@@ -349,6 +356,10 @@ public sealed class SecurityHardeningTests
 
             Assert.Throws<InvalidOperationException>(() =>
                 AgentHostDataPaths.ResolveUserDataRoot(@"\\example.invalid\share\data", null));
+
+            var challengeStore = new OfflineChallengeStore(root);
+            var ghostImport = challengeStore.ImportGhost(@"\\example.invalid\share\ghost.vibesnake-replay.json", 1);
+            Assert.Equal(GhostImportCode.InvalidSource, ghostImport.Code);
         }
         finally
         {
@@ -357,5 +368,188 @@ public sealed class SecurityHardeningTests
                 Directory.Delete(root, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task Bounded_line_stream_enforces_line_limit_and_resets_on_newline()
+    {
+        var input = Encoding.UTF8.GetBytes("{\"a\":1}\n{\"b\":2}\n");
+        using var stream = new Program.BoundedLineStream(new MemoryStream(input), maximumLineBytes: 12);
+        Assert.True(stream.CanRead);
+        Assert.False(stream.CanSeek);
+        Assert.False(stream.CanWrite);
+        Assert.Throws<NotSupportedException>(() => stream.Length);
+        Assert.Throws<NotSupportedException>(() => stream.Position);
+        Assert.Throws<NotSupportedException>(() => stream.Position = 0);
+        Assert.Throws<NotSupportedException>(() => stream.Flush());
+        Assert.Throws<NotSupportedException>(() => stream.Seek(0, SeekOrigin.Begin));
+        Assert.Throws<NotSupportedException>(() => stream.SetLength(0));
+        Assert.Throws<NotSupportedException>(() => stream.Write([1], 0, 1));
+
+        var first = new byte[8];
+        Assert.Equal(8, stream.Read(first, 0, first.Length));
+        var second = new byte[8];
+        Assert.Equal(8, await stream.ReadAsync(second.AsMemory(), CancellationToken.None));
+        Assert.Equal(0, await stream.ReadAsync(second.AsMemory(), CancellationToken.None));
+
+        var oversized = Encoding.UTF8.GetBytes(new string('x', 20) + "\n");
+        using var limited = new Program.BoundedLineStream(new MemoryStream(oversized), maximumLineBytes: 10);
+        Assert.Throws<IOException>(() => limited.Read(new byte[32], 0, 32));
+        using var limitedAsync = new Program.BoundedLineStream(new MemoryStream(oversized), maximumLineBytes: 10);
+        await Assert.ThrowsAsync<IOException>(async () =>
+            await limitedAsync.ReadExactlyAsync(new byte[32].AsMemory(), CancellationToken.None));
+    }
+
+    [Fact]
+    public void Upstream_integrity_client_rejects_ip_literals_loopback_and_local_domains()
+    {
+        Assert.True(UpstreamIntegrityClient.TryNormalizeHttps("https://example.com/spec.json", out var valid));
+        Assert.Equal("https://example.com/spec.json", valid.AbsoluteUri);
+        Assert.False(UpstreamIntegrityClient.TryNormalizeHttps("https://127.0.0.1/spec.json", out _));
+        Assert.False(UpstreamIntegrityClient.TryNormalizeHttps("https://[::1]/spec.json", out _));
+        Assert.False(UpstreamIntegrityClient.TryNormalizeHttps("https://169.254.169.254/latest", out _));
+        Assert.False(UpstreamIntegrityClient.TryNormalizeHttps("https://localhost/spec.json", out _));
+        Assert.False(UpstreamIntegrityClient.TryNormalizeHttps("https://printer.local/spec.json", out _));
+        Assert.False(UpstreamIntegrityClient.TryNormalizeHttps("https://metadata.google.internal/spec", out _));
+    }
+
+    [Fact]
+    public async Task Jev_endpoint_and_client_enforce_loopback_headers_and_io_mapping()
+    {
+        Assert.Throws<ArgumentException>(() => JevEndpoint.Local(new Uri("http://169.254.169.254/v1")));
+        Assert.Throws<ArgumentException>(() => JevEndpoint.Local(new Uri("https://example.com/v1")));
+        Assert.Throws<ArgumentException>(() => JevEndpoint.Local(new Uri("http://user:pass@127.0.0.1:8080/v1")));
+
+        var hosted = JevEndpoint.OpenRouterDecisions();
+        using var http = new HttpClient(new ThrowingBodyHandler());
+        var badKeyClient = new JevClient(hosted, http, _ => "secret\r\nX-Injected: 1");
+        await Assert.ThrowsAsync<JevDecisionException>(() =>
+            badKeyClient.AskAsync("{}", ["straight"], CancellationToken.None));
+
+        var ioClient = new JevClient(hosted, http, _ => "valid-key-token");
+        await Assert.ThrowsAsync<JevDecisionException>(() =>
+            ioClient.AskAsync("{}", ["straight"], CancellationToken.None));
+    }
+
+    [Fact]
+    public void Passport_and_playtest_documents_fail_closed_on_malformed_types_and_nulls()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "vibesnake-malformed-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var passportStore = new AgentPassportStore(root);
+            Directory.CreateDirectory(Path.GetDirectoryName(passportStore.DocumentPath)!);
+            File.WriteAllText(passportStore.DocumentPath, "[]");
+            var inspected = passportStore.Inspect();
+            Assert.True(inspected.RecoveredFromCorruption);
+            Assert.Empty(inspected.Document.Records);
+
+            File.WriteAllText(passportStore.DocumentPath, """{"schema_version":"bad"}""");
+            var inspectedBadSchema = passportStore.Inspect();
+            Assert.True(inspectedBadSchema.RecoveredFromCorruption);
+
+            var badSchemaVersion = LocalPlaytestSummaryDocument.Read(
+                """{"schemaVersion":"two","kind":"vibesnake-local-playtest-summaries-v2","collectionBasis":"explicit-local-opt-in","retentionLimit":200,"summaries":[]}""");
+            Assert.Equal(LocalPlaytestLoadCode.InvalidDocument, badSchemaVersion.Code);
+
+            var nullSummaries = LocalPlaytestSummaryDocument.Read(
+                """{"schemaVersion":2,"kind":"vibesnake-local-playtest-summaries-v2","collectionBasis":"explicit-local-opt-in","retentionLimit":200,"summaries":null}""");
+            Assert.Equal(LocalPlaytestLoadCode.InvalidJson, nullSummaries.Code);
+
+            var unknownActionBindings = InputBindingsDocument.Read(
+                """{"schemaVersion":1,"deviceClass":"keyboard","actions":{"move_up":"key:up","move_down":"key:down","move_left":"key:left","move_right":"key:right","confirm":"key:enter","back":"key:escape","pause":"key:p","evil_action":"key:x"}}""");
+            Assert.Equal(InputBindingsLoadCode.InvalidField, unknownActionBindings.Code);
+
+            var diagnostics = new LocalDiagnostics(root);
+            var crashPath = diagnostics.WriteCrashReport(
+                "0.3.0",
+                "windows",
+                SnakeRun.RulesetId,
+                SnakeRun.RulesVersion,
+                "Running",
+                new InvalidOperationException($@"failed at {root}\secret.txt and \\server\share\file.txt"));
+            var crashText = File.ReadAllText(crashPath);
+            Assert.DoesNotContain(root.Replace('\\', '/'), crashText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("//server/share", crashText, StringComparison.OrdinalIgnoreCase);
+
+            var log = new StructuredLocalLog(root);
+            log.Error("test", $@"error in {root}\data.json and \\fileserver\drop\a.txt");
+            var logText = File.ReadAllText(log.ActiveLogPath);
+            Assert.DoesNotContain(root.Replace('\\', '/'), logText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("//fileserver/drop", logText, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void Release_artifact_manifest_rejects_total_bytes_overflow_cleanly()
+    {
+        var hash64 = new string('a', 64);
+        var hash128 = new string('b', 128);
+        var json = $$"""
+            {
+              "schemaVersion": {{ReleaseArtifactManifest.CurrentSchemaVersion}},
+              "product": "VibeSnake",
+              "platform": "windows-x64",
+              "buildMode": "Release",
+              "sourceRevision": "abcdef0",
+              "godotVersion": "4.7.1",
+              "godotCommit": "abc",
+              "godotArchiveSha512": "{{hash128}}",
+              "godotExecutableSha256": "{{hash64}}",
+              "dotnetSdk": "10.0.404",
+              "smokeStateHash": "0123456789abcdef",
+              "agentArenaPreviewExcluded": true,
+              "fileCount": 2,
+              "totalBytes": 10,
+              "files": [
+                { "path": "VibeSnake.exe", "bytes": {{long.MaxValue}}, "sha256": "{{hash64}}" },
+                { "path": "VibeSnake.pck", "bytes": 10, "sha256": "{{hash64}}" }
+              ]
+            }
+            """;
+        var parsed = ReleaseArtifactManifest.Parse(json, enforceRequiredPayload: false);
+        Assert.Equal(ReleaseArtifactManifestLoadCode.InvalidField, parsed.Code);
+    }
+
+    private sealed class ThrowingBodyHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new FailingStream()),
+            };
+            return Task.FromResult(response);
+        }
+    }
+
+    private sealed class FailingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new IOException("simulated body reset");
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(new IOException("simulated body reset"));
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

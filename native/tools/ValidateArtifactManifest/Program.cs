@@ -74,6 +74,8 @@ if (includeSigningReadiness)
         signingReadiness = policyResult.Policy.Evaluate(manifest, manifestHash);
         var readinessDirectory = Path.GetDirectoryName(readinessPath)
             ?? throw new InvalidDataException("Signing readiness output has no parent directory.");
+        RejectReparsePoint(readinessDirectory);
+        RejectReparsePoint(readinessPath);
         Directory.CreateDirectory(readinessDirectory);
         var json = JsonSerializer.Serialize(
             signingReadiness,
@@ -133,8 +135,10 @@ static void PackageQualification(
         ?? throw new InvalidDataException("Artifact manifest has no parent directory.");
     artifactRoot = Path.GetFullPath(artifactRoot)
         .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    RejectReparsePoint(artifactRoot);
     var resolvedOutput = Path.GetFullPath(outputDirectory)
         .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    RejectReparsePoint(resolvedOutput);
     var comparison = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase
         : StringComparison.Ordinal;
@@ -288,10 +292,10 @@ static void WriteQualificationPackage(
             var macArchive = manifest.Files.SingleOrDefault(entry => entry.Path == "VibeSnake.zip")
                 ?? throw new InvalidDataException(
                     "macOS qualification requires exactly one VibeSnake.zip package input.");
-            File.Copy(
+            CopyVerifiedFile(
                 ResolveArtifactFile(artifactRoot, macArchive.Path, comparison),
                 packagePath,
-                overwrite: false);
+                macArchive);
             break;
         default:
             throw new InvalidDataException("Release output platform is unsupported.");
@@ -318,8 +322,10 @@ static void WriteDeterministicZip(
             FileShare.Read,
             65_536,
             FileOptions.SequentialScan);
+        using var verifier = new VerifiedHashStream(source, item);
         using var destination = archiveEntry.Open();
-        source.CopyTo(destination);
+        verifier.CopyTo(destination);
+        verifier.VerifyCompleted();
     }
 }
 
@@ -341,10 +347,11 @@ static void WriteDeterministicTarGzip(
             FileShare.Read,
             65_536,
             FileOptions.SequentialScan);
+        using var verifier = new VerifiedHashStream(source, item);
         var executable = item.Path is "VibeSnake.x86_64" or "VibeSnake.sh";
         var entry = new PaxTarEntry(TarEntryType.RegularFile, item.Path)
         {
-            DataStream = source,
+            DataStream = verifier,
             ModificationTime = DateTimeOffset.UnixEpoch,
             Uid = 0,
             Gid = 0,
@@ -364,6 +371,7 @@ static void WriteDeterministicTarGzip(
                     | UnixFileMode.OtherRead,
         };
         writer.WriteEntry(entry);
+        verifier.VerifyCompleted();
     }
 }
 
@@ -380,11 +388,61 @@ static string ResolveArtifactFile(
     {
         throw new InvalidDataException("Artifact package path escaped its root.");
     }
+
+    var current = resolved;
+    while (current.Length > artifactRoot.Length)
+    {
+        RejectReparsePoint(current);
+        current = Path.GetDirectoryName(current) ?? artifactRoot;
+    }
+
     return resolved;
+}
+
+static void RejectReparsePoint(string path)
+{
+    try
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidDataException("Refusing to access a symbolic link or junction.");
+        }
+    }
+    catch (FileNotFoundException)
+    {
+    }
+    catch (DirectoryNotFoundException)
+    {
+    }
+}
+
+static void CopyVerifiedFile(
+    string sourcePath,
+    string destinationPath,
+    ReleaseArtifactFileEntry expected)
+{
+    using var source = new FileStream(
+        sourcePath,
+        FileMode.Open,
+        FileAccess.Read,
+        FileShare.Read,
+        65_536,
+        FileOptions.SequentialScan);
+    using var verifier = new VerifiedHashStream(source, expected);
+    using var destination = new FileStream(
+        destinationPath,
+        FileMode.CreateNew,
+        FileAccess.Write,
+        FileShare.None,
+        65_536,
+        FileOptions.SequentialScan);
+    verifier.CopyTo(destination);
+    verifier.VerifyCompleted();
 }
 
 static string HashFile(string path)
 {
+    RejectReparsePoint(path);
     using var stream = new FileStream(
         path,
         FileMode.Open,
@@ -393,4 +451,70 @@ static string HashFile(string path)
         65_536,
         FileOptions.SequentialScan);
     return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+}
+
+sealed class VerifiedHashStream(Stream inner, ReleaseArtifactFileEntry expected) : Stream
+{
+    private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    private long _totalBytes;
+
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => expected.Bytes;
+    public override long Position
+    {
+        get => _totalBytes;
+        set => throw new NotSupportedException();
+    }
+
+    public override void Flush() => throw new NotSupportedException();
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        var read = inner.Read(buffer, offset, count);
+        if (read > 0)
+        {
+            _totalBytes += read;
+            if (_totalBytes > expected.Bytes)
+            {
+                throw new InvalidDataException(
+                    "Qualified artifact file grew during packaging: " + expected.Path + ".");
+            }
+
+            _hash.AppendData(buffer, offset, read);
+        }
+
+        return read;
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public void VerifyCompleted()
+    {
+        if (_totalBytes != expected.Bytes)
+        {
+            throw new InvalidDataException(
+                "Qualified artifact file size changed during packaging: " + expected.Path + ".");
+        }
+
+        var actualHash = Convert.ToHexString(_hash.GetHashAndReset()).ToLowerInvariant();
+        if (!string.Equals(actualHash, expected.Sha256, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "Qualified artifact file hash changed during packaging: " + expected.Path + ".");
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _hash.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
 }

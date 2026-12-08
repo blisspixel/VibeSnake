@@ -49,6 +49,12 @@ public sealed record InputBindingsDocument(
         "move_right",
     ];
 
+    public static readonly string[] SupportedActions =
+    [
+        .. RequiredActions,
+        "restore_defaults",
+    ];
+
     public static InputBindingsDocument CreateKeyboardDefaults() => new(
         CurrentSchemaVersion,
         KeyboardDeviceClass,
@@ -155,6 +161,13 @@ public sealed record InputBindingsDocument(
             var reverse = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var property in actionsElement.EnumerateObject())
             {
+                if (!SupportedActions.Contains(property.Name, StringComparer.Ordinal))
+                {
+                    return new InputBindingsLoadResult(
+                        InputBindingsLoadCode.InvalidField,
+                        $"Action '{property.Name}' is not a supported input action.");
+                }
+
                 if (property.Value.ValueKind != JsonValueKind.String
                     || string.IsNullOrWhiteSpace(property.Value.GetString()))
                 {
@@ -439,7 +452,13 @@ public sealed class InputBindingsStore
 
         try
         {
-            return InputBindingsDocument.Read(File.ReadAllText(path));
+            return InputBindingsDocument.Read(ProfileDocumentWriter.ReadBoundedUtf8(path));
+        }
+        catch (InvalidDataException exception)
+        {
+            return new InputBindingsLoadResult(
+                InputBindingsLoadCode.InvalidField,
+                "Input bindings file exceeds safety bounds or is not valid UTF-8: " + exception.Message);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -460,78 +479,10 @@ public sealed class InputBindingsStore
         }
 
         var path = PathForDeviceClass(document.DeviceClass);
-        EnsureExistingSchemaCanBeReplaced(path);
-        _writeOperations.CreateDirectory(BindingsDirectory);
-        var temporaryPath = path + $".tmp-{Guid.NewGuid():N}";
-        try
-        {
-            _writeOperations.WriteAllText(
-                temporaryPath,
-                validation.Document.SerializeCanonical(),
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            EnsureExistingSchemaCanBeReplaced(path);
-            _writeOperations.Move(temporaryPath, path, overwrite: true);
-        }
-        finally
-        {
-            try
-            {
-                _writeOperations.Delete(temporaryPath);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                // Preserve the primary save failure and other writers' staging.
-            }
-        }
-    }
-
-    private static void EnsureExistingSchemaCanBeReplaced(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return;
-        }
-
-        JsonDocument existing;
-        try
-        {
-            existing = JsonDocument.Parse(File.ReadAllText(path));
-        }
-        catch (JsonException)
-        {
-            // Malformed JSON remains recoverable through an explicit controls save.
-            return;
-        }
-
-        using (existing)
-        {
-            if (existing.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return;
-            }
-
-            int? declaredVersion = null;
-            var declarations = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in existing.RootElement.EnumerateObject())
-            {
-                if (property.Name is not ("schemaVersion" or "schema_version"))
-                {
-                    continue;
-                }
-
-                if (!declarations.Add(property.Name)
-                    || property.Value.ValueKind != JsonValueKind.Number
-                    || !property.Value.TryGetInt32(out var version)
-                    || version != InputBindingsDocument.CurrentSchemaVersion
-                    || (declaredVersion is not null && declaredVersion != version))
-                {
-                    throw new InvalidOperationException(
-                        "Existing input bindings have unsupported or ambiguous schema metadata and were preserved. "
-                            + "Changes are available for this session only.");
-                }
-
-                declaredVersion = version;
-            }
-        }
+        ProfileDocumentWriter.Write(
+            path,
+            validation.Document.SerializeCanonical(),
+            InputBindingsDocument.CurrentSchemaVersion,
+            _writeOperations);
     }
 }

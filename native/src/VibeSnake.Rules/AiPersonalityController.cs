@@ -327,7 +327,7 @@ public sealed class AiPersonalityController
         }
 
         var next = Next(run, direction);
-        var bodyCollision = run.Body.Contains(next) && next != run.Body[0];
+        var bodyCollision = CollidesWithBodyExcludingTail(run, next);
         return !bodyCollision && !run.DetachedObstacles.Contains(next);
     }
 
@@ -347,8 +347,7 @@ public sealed class AiPersonalityController
             var neighbor = point
                 .Add(direction.Offset())
                 .Wrap(run.Configuration.Width, run.Configuration.Height);
-            var bodyCollision = run.Body.Contains(neighbor)
-                && neighbor != run.Body[0]
+            var bodyCollision = CollidesWithBodyExcludingTail(run, neighbor)
                 && neighbor != run.Head;
             if (run.PhaseShiftTicksRemaining > 2
                 || (!bodyCollision && !run.DetachedObstacles.Contains(neighbor)))
@@ -358,6 +357,19 @@ public sealed class AiPersonalityController
         }
 
         return count;
+    }
+
+    private static bool CollidesWithBodyExcludingTail(SnakeRun run, GridPoint candidate)
+    {
+        for (var index = 1; index < run.Body.Count; index++)
+        {
+            if (run.Body[index] == candidate)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int HazardNeighborCount(SnakeRun run, GridPoint point)

@@ -123,48 +123,56 @@ public sealed class AgentSessionRegistry : IDisposable
             ? _seedGenerator()
             : ParseSeed(gameplaySeed);
         var stepLimit = maximumSteps ?? AgentMatchOptions.DefaultMaximumSteps;
-        lock (_sync)
+        AgentViewerServer? evictedViewer = null;
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            EnsureCapacityAvailable();
-            var handle = MintUniqueHandle();
-            var options = new AgentMatchOptions(
-                handle,
-                modeId,
-                RunModeCatalog.CurrentModeVersion,
-                seed,
-                seedVisibility,
-                stepLimit,
-                styleContractId,
-                rivalPersonalityId,
-                passport,
-                actionProfile,
-                lessonId);
-            AgentViewerServer? viewer = null;
-            try
+            lock (_sync)
             {
-                viewer = watchEnabled ? AgentViewerServer.Create() : null;
-                var session = new AgentMatchSession(options, viewer);
-                MakeCapacity();
-                _entries.Add(
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                EnsureCapacityAvailable();
+                var handle = MintUniqueHandle();
+                var options = new AgentMatchOptions(
                     handle,
-                    new Entry(
-                        session,
-                        _nextOrder++,
-                        _timeProvider.GetTimestamp(),
-                        viewer));
-                return new StartAgentMatchV5(
-                    StartAgentMatchV5.Contract,
-                    handle,
-                    RetentionPolicy,
-                    session.Observe(),
-                    viewer?.Connection);
+                    modeId,
+                    RunModeCatalog.CurrentModeVersion,
+                    seed,
+                    seedVisibility,
+                    stepLimit,
+                    styleContractId,
+                    rivalPersonalityId,
+                    passport,
+                    actionProfile,
+                    lessonId);
+                AgentViewerServer? viewer = null;
+                try
+                {
+                    viewer = watchEnabled ? AgentViewerServer.Create() : null;
+                    var session = new AgentMatchSession(options, viewer);
+                    evictedViewer = MakeCapacity();
+                    _entries.Add(
+                        handle,
+                        new Entry(
+                            session,
+                            _nextOrder++,
+                            _timeProvider.GetTimestamp(),
+                            viewer));
+                    return new StartAgentMatchV5(
+                        StartAgentMatchV5.Contract,
+                        handle,
+                        RetentionPolicy,
+                        session.Observe(),
+                        viewer?.Connection);
+                }
+                catch
+                {
+                    viewer?.Dispose();
+                    throw;
+                }
             }
-            catch
-            {
-                viewer?.Dispose();
-                throw;
-            }
+        }
+        finally
+        {
+            evictedViewer?.Dispose();
         }
     }
 
@@ -571,7 +579,19 @@ public sealed class AgentSessionRegistry : IDisposable
         var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
-        return candidate.StartsWith(root, comparison) && File.Exists(candidate);
+        if (!candidate.StartsWith(root, comparison) || !File.Exists(candidate))
+        {
+            return false;
+        }
+
+        try
+        {
+            return (File.GetAttributes(candidate) & FileAttributes.ReparsePoint) == 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private RunReplay? LoadReplayOrNull(string fileName)
@@ -673,6 +693,7 @@ public sealed class AgentSessionRegistry : IDisposable
 
     public void Dispose()
     {
+        AgentViewerServer?[] viewers;
         lock (_sync)
         {
             if (_disposed)
@@ -681,12 +702,16 @@ public sealed class AgentSessionRegistry : IDisposable
             }
 
             _disposed = true;
-            foreach (var entry in _entries.Values)
-            {
-                entry.Viewer?.Dispose();
-            }
-
+            viewers = _entries.Values
+                .Select(entry => entry.Viewer)
+                .Where(viewer => viewer is not null)
+                .ToArray();
             _entries.Clear();
+        }
+
+        foreach (var viewer in viewers)
+        {
+            viewer?.Dispose();
         }
     }
 
@@ -719,11 +744,11 @@ public sealed class AgentSessionRegistry : IDisposable
         }
     }
 
-    private void MakeCapacity()
+    private AgentViewerServer? MakeCapacity()
     {
         if (_entries.Count < MaximumRetainedMatches)
         {
-            return;
+            return null;
         }
 
         var evictableKey = FindEvictableKey();
@@ -734,7 +759,7 @@ public sealed class AgentSessionRegistry : IDisposable
 
         var evictable = _entries[evictableKey];
         _entries.Remove(evictableKey);
-        evictable.Viewer?.Dispose();
+        return evictable.Viewer;
     }
 
     private void EnsureCapacityAvailable()

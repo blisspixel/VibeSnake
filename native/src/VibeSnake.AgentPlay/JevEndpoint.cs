@@ -46,10 +46,12 @@ public sealed record JevEndpoint(
     {
         ArgumentNullException.ThrowIfNull(address);
         if (!address.IsAbsoluteUri
-            || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
+            || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps)
+            || !address.IsLoopback
+            || !string.IsNullOrEmpty(address.UserInfo))
         {
             throw new ArgumentException(
-                "A local Jev endpoint must be an absolute http or https URL.",
+                "A local Jev endpoint must be an absolute loopback http or https URL without userinfo.",
                 nameof(address));
         }
 

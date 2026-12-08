@@ -21,8 +21,9 @@ internal static class LegacyInitializeRejectionFilter
         ArgumentException.ThrowIfNullOrWhiteSpace(supportedProtocolVersion);
 
         var gate = new object();
-        var pending = new Dictionary<string, string>(StringComparer.Ordinal);
-        var order = new Queue<string>();
+        var pending = new Dictionary<string, (string Version, LinkedListNode<string> Node)>(
+            StringComparer.Ordinal);
+        var order = new LinkedList<string>();
         filters.AddIncomingFilter(next => async (context, cancellationToken) =>
         {
             if (context.JsonRpcMessage is JsonRpcRequest request
@@ -34,18 +35,23 @@ internal static class LegacyInitializeRejectionFilter
                 {
                     lock (gate)
                     {
-                        if (!pending.ContainsKey(key))
+                        if (pending.TryGetValue(key, out var existing))
                         {
-                            while (pending.Count >= MaximumTrackedRequests && order.Count > 0)
+                            order.Remove(existing.Node);
+                            order.AddLast(existing.Node);
+                            pending[key] = (requestedVersion, existing.Node);
+                        }
+                        else
+                        {
+                            while (pending.Count >= MaximumTrackedRequests && order.First is { } oldest)
                             {
-                                var oldest = order.Dequeue();
-                                pending.Remove(oldest);
+                                order.RemoveFirst();
+                                pending.Remove(oldest.Value);
                             }
 
-                            order.Enqueue(key);
+                            var node = order.AddLast(key);
+                            pending[key] = (requestedVersion, node);
                         }
-
-                        pending[key] = requestedVersion;
                     }
                 }
             }
@@ -63,7 +69,11 @@ internal static class LegacyInitializeRejectionFilter
                 {
                     lock (gate)
                     {
-                        pending.Remove(key, out requestedVersion);
+                        if (pending.Remove(key, out var tracked))
+                        {
+                            order.Remove(tracked.Node);
+                            requestedVersion = tracked.Version;
+                        }
                     }
                 }
 

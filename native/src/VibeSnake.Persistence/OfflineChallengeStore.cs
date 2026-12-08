@@ -182,17 +182,20 @@ public sealed class OfflineChallengeStore
                 "A household rival slot must be between 1 and 4.");
         }
 
-        if (!Path.IsPathFullyQualified(absoluteSourcePath))
+        if (!Path.IsPathFullyQualified(absoluteSourcePath)
+            || absoluteSourcePath.StartsWith(@"\\", StringComparison.Ordinal)
+            || absoluteSourcePath.StartsWith("//", StringComparison.Ordinal))
         {
             return new GhostImportResult(
                 GhostImportCode.InvalidSource,
-                "A ghost import source must be an absolute file path.");
+                "A ghost import source must be an absolute local file path.");
         }
 
         string source;
         try
         {
             source = Path.GetFullPath(absoluteSourcePath);
+            ProfileDocumentWriter.RejectReparsePoint(source);
             if (!File.Exists(source))
             {
                 return new GhostImportResult(
@@ -238,6 +241,9 @@ public sealed class OfflineChallengeStore
 
             Directory.CreateDirectory(ChallengeDirectory);
             Directory.CreateDirectory(GhostDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(ChallengeDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(GhostDirectory);
             using var storeLock = TryAcquireLock();
             if (storeLock is null)
             {
@@ -247,6 +253,7 @@ public sealed class OfflineChallengeStore
             }
 
             var destination = SlotPath(slot);
+            ProfileDocumentWriter.RejectReparsePoint(destination);
             if (File.Exists(destination))
             {
                 return new GhostImportResult(
@@ -284,7 +291,7 @@ public sealed class OfflineChallengeStore
                 loaded.Replay.PayloadHash,
                 challenge.Encode());
         }
-        catch (Exception exception) when (IsFileSystemFailure(exception))
+        catch (Exception exception) when (IsFileSystemFailure(exception) || exception is ArgumentException)
         {
             return new GhostImportResult(
                 GhostImportCode.IoFailure,
@@ -387,6 +394,10 @@ public sealed class OfflineChallengeStore
         try
         {
             Directory.CreateDirectory(ChallengeDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(ChallengeDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(GhostDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(path);
             using var storeLock = TryAcquireLock();
             if (storeLock is null)
             {
@@ -462,28 +473,16 @@ public sealed class OfflineChallengeStore
             var destination = Path.Combine(RunCardDirectory, fileName);
             Directory.CreateDirectory(ChallengeDirectory);
             Directory.CreateDirectory(RunCardDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(ChallengeDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(RunCardDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(destination);
             using var storeLock = TryAcquireLock();
             if (storeLock is null)
             {
                 return new RunCardExportResult(
                     RunCardExportCode.Busy,
                     "The offline challenge library is busy; retry run-card export.",
-                    fileName);
-            }
-
-            var cards = Directory
-                .EnumerateFiles(RunCardDirectory, $"*{RunCardFileExtension}", SearchOption.TopDirectoryOnly)
-                .Take(MaximumRunCards + 1)
-                .Select(path => new FileInfo(path))
-                .ToArray();
-            var totalBytes = cards.Sum(cardFile => cardFile.Length);
-            if (cards.Length > MaximumRunCards
-                || totalBytes > MaximumRunCardBytes
-                || bytes.Length > MaximumRunCardBytes - totalBytes)
-            {
-                return new RunCardExportResult(
-                    RunCardExportCode.CapacityReached,
-                    "The bounded run-card library is full; existing files were preserved.",
                     fileName);
             }
 
@@ -503,7 +502,27 @@ public sealed class OfflineChallengeStore
                         fileName);
             }
 
-            if (cards.Length >= MaximumRunCards)
+            var cards = Directory
+                .EnumerateFiles(RunCardDirectory, $"*{RunCardFileExtension}", SearchOption.TopDirectoryOnly)
+                .Take(MaximumRunCards + 1)
+                .Select(path => new FileInfo(path))
+                .ToArray();
+            var totalBytes = 0L;
+            foreach (var cardFile in cards)
+            {
+                if (cardFile.Length > MaximumRunCardBytes - totalBytes)
+                {
+                    return new RunCardExportResult(
+                        RunCardExportCode.CapacityReached,
+                        "The bounded run-card library is full; existing files were preserved.",
+                        fileName);
+                }
+
+                totalBytes += cardFile.Length;
+            }
+
+            if (cards.Length >= MaximumRunCards
+                || bytes.Length > MaximumRunCardBytes - totalBytes)
             {
                 return new RunCardExportResult(
                     RunCardExportCode.CapacityReached,
@@ -627,6 +646,7 @@ public sealed class OfflineChallengeStore
     private FileStream? TryAcquireLock()
     {
         var path = Path.Combine(ChallengeDirectory, StoreLockFileName);
+        ProfileDocumentWriter.RejectReparsePoint(path);
         var stopwatch = Stopwatch.StartNew();
         while (true)
         {
@@ -671,6 +691,7 @@ public sealed class OfflineChallengeStore
 
     private static string ComputeFileSha256(string path, long maximumBytes)
     {
+        ProfileDocumentWriter.RejectReparsePoint(path);
         using var stream = new FileStream(
             path,
             FileMode.Open,
@@ -678,12 +699,34 @@ public sealed class OfflineChallengeStore
             FileShare.Read,
             bufferSize: 64 * 1024,
             FileOptions.SequentialScan);
-        if (stream.Length > maximumBytes)
+        if (stream.CanSeek && stream.Length > maximumBytes)
         {
             throw new IOException("The file exceeds its bounded hashing limit.");
         }
 
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[64 * 1024];
+        long total = 0;
+        while (true)
+        {
+            var remaining = maximumBytes - total + 1;
+            var toRead = (int)Math.Min(buffer.Length, remaining);
+            var read = stream.Read(buffer, 0, toRead);
+            if (read == 0)
+            {
+                break;
+            }
+
+            total += read;
+            if (total > maximumBytes)
+            {
+                throw new IOException("The file exceeds its bounded hashing limit.");
+            }
+
+            hash.AppendData(buffer, 0, read);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
     private static bool FileContentEquals(string path, ReadOnlySpan<byte> expected)

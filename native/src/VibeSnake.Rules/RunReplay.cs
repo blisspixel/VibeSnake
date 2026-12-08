@@ -444,7 +444,18 @@ public sealed partial class RunReplay
                     "Replay verification exceeded the deterministic work limit.");
             }
 
-            var result = simulation.Step();
+            RunStepResult result;
+            try
+            {
+                result = simulation.Step();
+            }
+            catch (OverflowException)
+            {
+                return VerificationFailure(
+                    ReplayVerificationCode.OutcomeDiverged,
+                    step.StepIndex,
+                    "Replay verification encountered an arithmetic overflow.");
+            }
             if (!ConfigIdentityMatches(simulation))
             {
                 return VerificationFailure(

@@ -177,12 +177,17 @@ public sealed record LocalPlaytestSummary(
             throw new InvalidDataException("capturedAtUtc must use canonical UTC milliseconds.");
         }
 
-        if (!AppVersionPattern.IsMatch(AppVersion)
+        if (string.IsNullOrEmpty(AppVersion)
+            || !AppVersionPattern.IsMatch(AppVersion)
             || RunKind != HumanRunKind
+            || string.IsNullOrEmpty(RulesetId)
             || !IdentifierPattern.IsMatch(RulesetId)
             || RulesVersion <= 0
+            || string.IsNullOrEmpty(ModeId)
             || !RunModeCatalog.IsSupportedIdentity(ModeId, ModeVersion)
+            || string.IsNullOrEmpty(ScoreCategoryId)
             || !IdentifierPattern.IsMatch(ScoreCategoryId)
+            || string.IsNullOrEmpty(AdaptivePolicyId)
             || !IdentifierPattern.IsMatch(AdaptivePolicyId))
         {
             throw new InvalidDataException("Local playtest summary identity is invalid.");
@@ -232,7 +237,8 @@ public sealed record LocalPlaytestSummary(
         }
 
         var expectedPowerIds = PowerDecisionCatalog.All.Select(definition => definition.Id);
-        if (!PowerDecisions.Select(item => item.PowerId).SequenceEqual(expectedPowerIds))
+        if (PowerDecisions.Any(static item => item is null)
+            || !PowerDecisions.Select(item => item.PowerId).SequenceEqual(expectedPowerIds))
         {
             throw new InvalidDataException(
                 "Local power-decision rows must contain all nine powers in catalog order.");
@@ -427,7 +433,9 @@ public sealed record LocalPlaytestSummaryDocument(
 
     public void Validate()
     {
-        if (SchemaVersion != CurrentSchemaVersion
+        if (Summaries is null
+            || Summaries.Any(static item => item is null)
+            || SchemaVersion != CurrentSchemaVersion
             || Kind != DocumentKind
             || CollectionBasis != ExplicitOptInBasis
             || RetentionLimit != MaximumSummaries
@@ -464,17 +472,25 @@ public sealed record LocalPlaytestSummaryDocument(
         {
             using var parsed = JsonDocument.Parse(json);
             RequireExactFields(parsed.RootElement, DocumentFields, "document");
-            var schemaVersion = parsed.RootElement.GetProperty("schemaVersion").GetInt32();
+            var schemaVersionElement = parsed.RootElement.GetProperty("schemaVersion");
+            if (schemaVersionElement.ValueKind != JsonValueKind.Number
+                || !schemaVersionElement.TryGetInt32(out var schemaVersion))
+            {
+                throw new InvalidDataException("Local playtest schemaVersion must be an integer.");
+            }
+
             var expectedSummaryFields = schemaVersion == LegacySchemaVersion
                 ? LegacySummaryFields
                 : SummaryFields;
-            if (parsed.RootElement.TryGetProperty("summaries", out var summaries)
-                && summaries.ValueKind == JsonValueKind.Array)
+            var summaries = parsed.RootElement.GetProperty("summaries");
+            if (summaries.ValueKind != JsonValueKind.Array)
             {
-                foreach (var summary in summaries.EnumerateArray())
-                {
-                    RequireExactFields(summary, expectedSummaryFields, "summary");
-                }
+                throw new JsonException("Local playtest summaries must be an array.");
+            }
+
+            foreach (var summary in summaries.EnumerateArray())
+            {
+                RequireExactFields(summary, expectedSummaryFields, "summary");
             }
 
             var document = JsonSerializer.Deserialize<LocalPlaytestSummaryDocument>(
@@ -519,7 +535,11 @@ public sealed record LocalPlaytestSummaryDocument(
                 LocalPlaytestLoadCode.InvalidJson,
                 "Local playtest summary JSON is invalid: " + exception.Message);
         }
-        catch (InvalidDataException exception)
+        catch (Exception exception) when (
+            exception is InvalidDataException
+                or InvalidOperationException
+                or FormatException
+                or ArgumentException)
         {
             return new LocalPlaytestLoadResult(
                 LocalPlaytestLoadCode.InvalidDocument,
@@ -687,6 +707,7 @@ public sealed class LocalPlaytestSummaryStore
         var pruned = Math.Max(0, exports.Length - MaximumExportFiles);
         foreach (var obsolete in exports.Take(pruned))
         {
+            ProfileDocumentWriter.RejectReparsePoint(obsolete);
             File.Delete(obsolete);
         }
 
@@ -699,6 +720,9 @@ public sealed class LocalPlaytestSummaryStore
 
     public LocalPlaytestDeleteResult DeleteAll()
     {
+        ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+        ProfileDocumentWriter.RejectReparsePoint(StoreDirectory);
+        ProfileDocumentWriter.RejectReparsePoint(StorePath);
         var storeExisted = File.Exists(StorePath);
         if (storeExisted)
         {
@@ -714,6 +738,7 @@ public sealed class LocalPlaytestSummaryStore
                 storeName + ".tmp*",
                 SearchOption.TopDirectoryOnly))
             {
+                ProfileDocumentWriter.RejectReparsePoint(path);
                 File.Delete(path);
             }
         }
@@ -721,11 +746,13 @@ public sealed class LocalPlaytestSummaryStore
         var exportFilesDeleted = 0;
         if (Directory.Exists(ExportDirectory))
         {
+            ProfileDocumentWriter.RejectReparsePoint(ExportDirectory);
             foreach (var path in Directory.EnumerateFiles(
                 ExportDirectory,
                 "playtest-summaries_*.json",
                 SearchOption.TopDirectoryOnly))
             {
+                ProfileDocumentWriter.RejectReparsePoint(path);
                 File.Delete(path);
                 exportFilesDeleted++;
             }
@@ -735,6 +762,7 @@ public sealed class LocalPlaytestSummaryStore
                 "playtest-summaries_*.json.tmp*",
                 SearchOption.TopDirectoryOnly))
             {
+                ProfileDocumentWriter.RejectReparsePoint(path);
                 File.Delete(path);
             }
         }

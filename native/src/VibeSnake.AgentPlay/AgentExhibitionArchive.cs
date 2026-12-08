@@ -456,90 +456,114 @@ public sealed class AgentExhibitionArchiveStore
             rivalReplayFileName);
         lock (_sync)
         {
-            var loaded = LoadLocked();
-            var archive = loaded.Archive;
-            if (loaded.Blocked)
-            {
-                // The stored document is unreadable and could not be moved
-                // aside. Writing now would overwrite bytes a person may still
-                // need to inspect, so refuse instead.
-                return Refused(
-                    AgentExhibitionArchiveCode.ArchiveUnavailable,
-                    "The stored archive could not be read or quarantined, so nothing was written. Move or remove it before archiving again.",
-                    loaded);
-            }
-
-            var existing = archive.Entries.FirstOrDefault(candidate => string.Equals(
-                candidate.ReceiptHash,
-                entry.ReceiptHash,
-                StringComparison.Ordinal));
-            if (existing is not null)
-            {
-                return existing.DescribesSameExhibitionAs(entry)
-                    ? Refused(
-                        AgentExhibitionArchiveCode.AlreadyArchived,
-                        "This exhibition is already archived under the same receipt hash.",
-                        loaded)
-                    : Refused(
-                        AgentExhibitionArchiveCode.ConflictingReceipt,
-                        "A different exhibition already occupies this receipt hash. The archive never overwrites it.",
-                        loaded);
-            }
-
-            var kept = archive.Entries.ToList();
-            kept.Add(entry);
-            var evicted = new List<AgentExhibitionArchiveDropV1>();
-            while (kept.Count > AgentExhibitionArchiveV2.MaximumEntries)
-            {
-                evicted.Add(AgentExhibitionArchiveDropV1.FromEntry(kept[0]));
-                kept.RemoveAt(0);
-            }
-
-            var candidateArchive = archive with { Entries = kept.AsReadOnly() };
-            var payload = Serialize(candidateArchive);
-            // Measure the exact bytes that would land on disk, not an estimate.
-            while (payload.Length > AgentExhibitionArchiveV2.MaximumBytes && kept.Count > 1)
-            {
-                evicted.Add(AgentExhibitionArchiveDropV1.FromEntry(kept[0]));
-                kept.RemoveAt(0);
-                candidateArchive = archive with { Entries = kept.AsReadOnly() };
-                payload = Serialize(candidateArchive);
-            }
-
-            if (payload.Length > AgentExhibitionArchiveV2.MaximumBytes)
-            {
-                return Refused(
-                    AgentExhibitionArchiveCode.ArchiveUnavailable,
-                    $"One exhibition exceeds the {AgentExhibitionArchiveV2.MaximumBytes}-byte archive ceiling and was not written.",
-                    loaded);
-            }
-
+            FileStream? processLock;
             try
             {
-                WriteAtomicLocked(payload);
+                processLock = AcquireProcessLock();
             }
             catch (Exception exception) when (
                 exception is IOException or UnauthorizedAccessException)
             {
-                return Refused(
+                return new AgentExhibitionArchiveWriteV1(
                     AgentExhibitionArchiveCode.ArchiveUnavailable,
-                    "The exhibition archive could not be written.",
-                    loaded);
+                    "The exhibition archive could not be locked.",
+                    Archived: false,
+                    Array.Empty<AgentExhibitionArchiveDropV1>(),
+                    RecoveredFromCorruption: false,
+                    MigratedFromLegacySchema: false,
+                    BytesUsed: 0,
+                    BytesProjected: Serialize(AgentExhibitionArchiveV2.Empty).Length,
+                    StoredSchemaVersion: 0,
+                    AgentExhibitionArchiveV2.Empty);
             }
 
-            return new AgentExhibitionArchiveWriteV1(
-                AgentExhibitionArchiveCode.Archived,
-                evicted.Count == 0
-                    ? "The exhibition was archived."
-                    : $"The exhibition was archived and {evicted.Count} older exhibition(s) were evicted at capacity.",
-                Archived: true,
-                evicted.AsReadOnly(),
-                loaded.Recovered,
-                loaded.Migrated,
-                payload.Length,
-                payload.Length,
-                AgentExhibitionArchiveV2.CurrentSchemaVersion,
-                candidateArchive);
+            using (processLock)
+            {
+                var loaded = LoadLocked();
+                var archive = loaded.Archive;
+                if (loaded.Blocked)
+                {
+                    // The stored document is unreadable and could not be moved
+                    // aside. Writing now would overwrite bytes a person may still
+                    // need to inspect, so refuse instead.
+                    return Refused(
+                        AgentExhibitionArchiveCode.ArchiveUnavailable,
+                        "The stored archive could not be read or quarantined, so nothing was written. Move or remove it before archiving again.",
+                        loaded);
+                }
+
+                var existing = archive.Entries.FirstOrDefault(candidate => string.Equals(
+                    candidate.ReceiptHash,
+                    entry.ReceiptHash,
+                    StringComparison.Ordinal));
+                if (existing is not null)
+                {
+                    return existing.DescribesSameExhibitionAs(entry)
+                        ? Refused(
+                            AgentExhibitionArchiveCode.AlreadyArchived,
+                            "This exhibition is already archived under the same receipt hash.",
+                            loaded)
+                        : Refused(
+                            AgentExhibitionArchiveCode.ConflictingReceipt,
+                            "A different exhibition already occupies this receipt hash. The archive never overwrites it.",
+                            loaded);
+                }
+
+                var kept = archive.Entries.ToList();
+                kept.Add(entry);
+                var evicted = new List<AgentExhibitionArchiveDropV1>();
+                while (kept.Count > AgentExhibitionArchiveV2.MaximumEntries)
+                {
+                    evicted.Add(AgentExhibitionArchiveDropV1.FromEntry(kept[0]));
+                    kept.RemoveAt(0);
+                }
+
+                var candidateArchive = archive with { Entries = kept.AsReadOnly() };
+                var payload = Serialize(candidateArchive);
+                // Measure the exact bytes that would land on disk, not an estimate.
+                while (payload.Length > AgentExhibitionArchiveV2.MaximumBytes && kept.Count > 1)
+                {
+                    evicted.Add(AgentExhibitionArchiveDropV1.FromEntry(kept[0]));
+                    kept.RemoveAt(0);
+                    candidateArchive = archive with { Entries = kept.AsReadOnly() };
+                    payload = Serialize(candidateArchive);
+                }
+
+                if (payload.Length > AgentExhibitionArchiveV2.MaximumBytes)
+                {
+                    return Refused(
+                        AgentExhibitionArchiveCode.ArchiveUnavailable,
+                        $"One exhibition exceeds the {AgentExhibitionArchiveV2.MaximumBytes}-byte archive ceiling and was not written.",
+                        loaded);
+                }
+
+                try
+                {
+                    WriteAtomicLocked(payload);
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    return Refused(
+                        AgentExhibitionArchiveCode.ArchiveUnavailable,
+                        "The exhibition archive could not be written.",
+                        loaded);
+                }
+
+                return new AgentExhibitionArchiveWriteV1(
+                    AgentExhibitionArchiveCode.Archived,
+                    evicted.Count == 0
+                        ? "The exhibition was archived."
+                        : $"The exhibition was archived and {evicted.Count} older exhibition(s) were evicted at capacity.",
+                    Archived: true,
+                    evicted.AsReadOnly(),
+                    loaded.Recovered,
+                    loaded.Migrated,
+                    payload.Length,
+                    payload.Length,
+                    AgentExhibitionArchiveV2.CurrentSchemaVersion,
+                    candidateArchive);
+            }
         }
     }
 
@@ -560,80 +584,106 @@ public sealed class AgentExhibitionArchiveStore
 
         lock (_sync)
         {
-            var loaded = LoadLocked();
-            var archive = loaded.Archive;
-            if (loaded.Blocked)
+            FileStream? processLock = null;
+            if (Directory.Exists(_directory))
             {
-                return new AgentExhibitionForgetResultV1(
-                    AgentExhibitionForgetCode.ArchiveUnavailable,
-                    "The stored archive could not be read or quarantined, so nothing was removed. Move or remove it before trying again.",
-                    Array.Empty<AgentExhibitionArchiveDropV1>(),
-                    RecoveredFromCorruption: false,
-                    MigratedFromLegacySchema: false,
-                    loaded.BytesUsed,
-                    loaded.BytesProjected,
-                    loaded.StoredSchemaVersion,
-                    archive);
+                try
+                {
+                    processLock = AcquireProcessLock();
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    return new AgentExhibitionForgetResultV1(
+                        AgentExhibitionForgetCode.ArchiveUnavailable,
+                        "The exhibition archive could not be locked.",
+                        Array.Empty<AgentExhibitionArchiveDropV1>(),
+                        RecoveredFromCorruption: false,
+                        MigratedFromLegacySchema: false,
+                        BytesUsed: 0,
+                        BytesProjected: Serialize(AgentExhibitionArchiveV2.Empty).Length,
+                        StoredSchemaVersion: 0,
+                        AgentExhibitionArchiveV2.Empty);
+                }
             }
 
-            var removed = archive.Entries
-                .Where(entry => receiptHash is null
-                    || string.Equals(entry.ReceiptHash, receiptHash, StringComparison.Ordinal))
-                .Select(AgentExhibitionArchiveDropV1.FromEntry)
-                .ToArray();
-            if (removed.Length == 0)
+            using (processLock)
             {
+                var loaded = LoadLocked();
+                var archive = loaded.Archive;
+                if (loaded.Blocked)
+                {
+                    return new AgentExhibitionForgetResultV1(
+                        AgentExhibitionForgetCode.ArchiveUnavailable,
+                        "The stored archive could not be read or quarantined, so nothing was removed. Move or remove it before trying again.",
+                        Array.Empty<AgentExhibitionArchiveDropV1>(),
+                        RecoveredFromCorruption: false,
+                        MigratedFromLegacySchema: false,
+                        loaded.BytesUsed,
+                        loaded.BytesProjected,
+                        loaded.StoredSchemaVersion,
+                        archive);
+                }
+
+                var removed = archive.Entries
+                    .Where(entry => receiptHash is null
+                        || string.Equals(entry.ReceiptHash, receiptHash, StringComparison.Ordinal))
+                    .Select(AgentExhibitionArchiveDropV1.FromEntry)
+                    .ToArray();
+                if (removed.Length == 0)
+                {
+                    return new AgentExhibitionForgetResultV1(
+                        AgentExhibitionForgetCode.NotArchived,
+                        receiptHash is null
+                            ? "The archive is already empty."
+                            : "No archived exhibition carries that receipt hash.",
+                        removed,
+                        loaded.Recovered,
+                        loaded.Migrated,
+                        loaded.BytesUsed,
+                        loaded.BytesProjected,
+                        loaded.StoredSchemaVersion,
+                        archive);
+                }
+
+                var kept = archive.Entries
+                    .Where(entry => receiptHash is not null
+                        && !string.Equals(entry.ReceiptHash, receiptHash, StringComparison.Ordinal))
+                    .ToArray();
+                var candidateArchive = archive with { Entries = kept };
+                var payload = Serialize(candidateArchive);
+                try
+                {
+                    WriteAtomicLocked(payload);
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    return new AgentExhibitionForgetResultV1(
+                        AgentExhibitionForgetCode.ArchiveUnavailable,
+                        "The exhibition archive could not be written.",
+                        Array.Empty<AgentExhibitionArchiveDropV1>(),
+                        loaded.Recovered,
+                        loaded.Migrated,
+                        loaded.BytesUsed,
+                        loaded.BytesProjected,
+                        loaded.StoredSchemaVersion,
+                        archive);
+                }
+
                 return new AgentExhibitionForgetResultV1(
-                    AgentExhibitionForgetCode.NotArchived,
+                    AgentExhibitionForgetCode.Forgotten,
                     receiptHash is null
-                        ? "The archive is already empty."
-                        : "No archived exhibition carries that receipt hash.",
+                        ? $"The archive was cleared and {removed.Length} exhibition(s) were removed."
+                        : "The exhibition was removed from the archive.",
                     removed,
                     loaded.Recovered,
                     loaded.Migrated,
-                    loaded.BytesUsed,
-                    loaded.BytesProjected,
-                    loaded.StoredSchemaVersion,
-                    archive);
+                    payload.Length,
+                    payload.Length,
+                    AgentExhibitionArchiveV2.CurrentSchemaVersion,
+                    candidateArchive);
             }
-
-            var kept = archive.Entries
-                .Where(entry => receiptHash is not null
-                    && !string.Equals(entry.ReceiptHash, receiptHash, StringComparison.Ordinal))
-                .ToArray();
-            var candidateArchive = archive with { Entries = kept };
-            var payload = Serialize(candidateArchive);
-            try
-            {
-                WriteAtomicLocked(payload);
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException)
-            {
-                return new AgentExhibitionForgetResultV1(
-                    AgentExhibitionForgetCode.ArchiveUnavailable,
-                    "The exhibition archive could not be written.",
-                    Array.Empty<AgentExhibitionArchiveDropV1>(),
-                    loaded.Recovered,
-                    loaded.Migrated,
-                    loaded.BytesUsed,
-                    loaded.BytesProjected,
-                    loaded.StoredSchemaVersion,
-                    archive);
-            }
-
-            return new AgentExhibitionForgetResultV1(
-                AgentExhibitionForgetCode.Forgotten,
-                receiptHash is null
-                    ? $"The archive was cleared and {removed.Length} exhibition(s) were removed."
-                    : "The exhibition was removed from the archive.",
-                removed,
-                loaded.Recovered,
-                loaded.Migrated,
-                payload.Length,
-                payload.Length,
-                AgentExhibitionArchiveV2.CurrentSchemaVersion,
-                candidateArchive);
         }
     }
 
@@ -803,7 +853,7 @@ public sealed class AgentExhibitionArchiveStore
                 var candidate = attempt == 0
                     ? path + CorruptFileExtension
                     : $"{path}.{attempt}{CorruptFileExtension}";
-                if (File.Exists(candidate))
+                if (Path.Exists(candidate) || IsReparsePoint(candidate))
                 {
                     continue;
                 }
@@ -821,12 +871,12 @@ public sealed class AgentExhibitionArchiveStore
         }
     }
 
-    private void WriteAtomicLocked(byte[] payload)
+    private FileStream AcquireProcessLock()
     {
         Directory.CreateDirectory(_directory);
-        if (IsReparsePoint(_directory) || IsReparsePoint(ArchivePath))
+        if (IsReparsePoint(_directory))
         {
-            throw new IOException("Refusing to write through a symbolic link or junction.");
+            throw new IOException("Refusing to access a symbolic link or junction.");
         }
 
         var lockPath = Path.Combine(_directory, LockFileName);
@@ -835,11 +885,32 @@ public sealed class AgentExhibitionArchiveStore
             throw new IOException("Refusing to lock through a symbolic link or junction.");
         }
 
-        using var fileLock = new FileStream(
-            lockPath,
-            FileMode.OpenOrCreate,
-            FileAccess.ReadWrite,
-            FileShare.None);
+        var deadline = Environment.TickCount64 + 2_000;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(
+                    lockPath,
+                    FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None);
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                Thread.Sleep(10);
+            }
+        }
+    }
+
+    private void WriteAtomicLocked(byte[] payload)
+    {
+        Directory.CreateDirectory(_directory);
+        if (IsReparsePoint(_directory) || IsReparsePoint(ArchivePath))
+        {
+            throw new IOException("Refusing to write through a symbolic link or junction.");
+        }
+
         var temporary = Path.Combine(_directory, $"{TemporaryFileName}-{Guid.NewGuid():N}");
         try
         {
@@ -899,9 +970,21 @@ public sealed class AgentExhibitionArchiveStore
         }
     }
 
-    private static bool IsReparsePoint(string path) =>
-        (File.Exists(path) || Directory.Exists(path))
-        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
 
     private static void TryDeleteTemporary(string path)
     {

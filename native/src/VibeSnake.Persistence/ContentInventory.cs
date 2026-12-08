@@ -178,6 +178,7 @@ public sealed class ContentInventory
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
+        ProfileDocumentWriter.RejectReparsePoint(fullPath);
         using var source = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (source.Length > MaximumDocumentBytes)
         {

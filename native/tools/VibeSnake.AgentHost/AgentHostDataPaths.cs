@@ -52,11 +52,23 @@ public static class AgentHostDataPaths
                 "VIBESNAKE_AGENT_USER_DATA_ROOT must not be a filesystem root.");
         }
 
-        var info = new DirectoryInfo(resolved);
-        if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+        var current = new DirectoryInfo(resolved);
+        while (current is not null)
         {
-            throw new InvalidOperationException(
-                "VIBESNAKE_AGENT_USER_DATA_ROOT must not be a symbolic link or junction.");
+            if (OperatingSystem.IsMacOS()
+                && (string.Equals(current.FullName, "/var", StringComparison.Ordinal)
+                    || string.Equals(current.FullName, "/tmp", StringComparison.Ordinal)))
+            {
+                break;
+            }
+
+            if ((current.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidOperationException(
+                    "VIBESNAKE_AGENT_USER_DATA_ROOT must not be or traverse a symbolic link or junction.");
+            }
+
+            current = current.Parent;
         }
 
         if (!string.IsNullOrWhiteSpace(processDirectory)
@@ -93,25 +105,31 @@ public static class AgentHostDataPaths
     private static string ResolveFinalDirectoryPath(string path)
     {
         var full = Path.GetFullPath(path);
-        try
+        var root = Path.GetPathRoot(full) ?? string.Empty;
+        var relative = full.Length > root.Length ? full[root.Length..] : string.Empty;
+        var current = root;
+        foreach (var segment in relative.Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries))
         {
-            if (Directory.Exists(full))
+            current = Path.Combine(current, segment);
+            try
             {
-                var target = Directory.ResolveLinkTarget(full, returnFinalTarget: true);
-                if (target is not null)
+                if (Directory.Exists(current))
                 {
-                    return Path.GetFullPath(target.FullName);
+                    var target = Directory.ResolveLinkTarget(current, returnFinalTarget: true);
+                    if (target is not null)
+                    {
+                        current = Path.GetFullPath(target.FullName);
+                    }
                 }
             }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
         }
 
-        return full;
+        return Path.GetFullPath(current);
     }
 
     public static string ResolveGodotUserDataRoot()

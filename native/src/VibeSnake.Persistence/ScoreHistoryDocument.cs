@@ -573,9 +573,9 @@ public sealed record ScoreHistoryDocument(
     {
         ArgumentNullException.ThrowIfNull(value);
         var normalized = new string(value
-            .Trim()
             .Select(character => char.IsControl(character) ? ' ' : character)
-            .ToArray());
+            .ToArray())
+            .Trim();
         if (string.IsNullOrWhiteSpace(normalized))
         {
             normalized = "Anonymous";
@@ -593,7 +593,8 @@ public sealed record ScoreHistoryDocument(
             boundary--;
         }
 
-        return normalized[..boundary];
+        var truncated = normalized[..boundary].TrimEnd();
+        return string.IsNullOrWhiteSpace(truncated) ? "Anonymous" : truncated;
     }
 
     private static bool IsLowerHexSha256(string value) => value.Length == 64
@@ -761,15 +762,18 @@ public sealed class ScoreHistoryStore
 
         try
         {
-            var info = new FileInfo(ScoreHistoryPath);
-            if (info.Length > ScoreHistoryDocument.MaximumDocumentBytes)
-            {
-                return new ScoreHistoryLoadResult(
-                    ScoreHistoryLoadCode.TooLarge,
-                    "Score-history document exceeds the byte limit.");
-            }
-
-            return ScoreHistoryDocument.Read(File.ReadAllText(ScoreHistoryPath));
+            var payload = ProfileDocumentWriter.ReadBoundedUtf8(
+                ScoreHistoryPath,
+                (int)ScoreHistoryDocument.MaximumDocumentBytes);
+            return ScoreHistoryDocument.Read(payload);
+        }
+        catch (InvalidDataException exception)
+        {
+            return new ScoreHistoryLoadResult(
+                exception.Message.Contains("exceeds", StringComparison.OrdinalIgnoreCase)
+                    ? ScoreHistoryLoadCode.TooLarge
+                    : ScoreHistoryLoadCode.InvalidJson,
+                "Score-history document exceeds the byte limit or is not valid UTF-8.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -832,20 +836,18 @@ public sealed class ScoreHistoryStore
 
         try
         {
-            var info = new FileInfo(PythonImportInboxPath);
-            if (info.Length > MaximumPythonSourceBytes)
+            byte[] bytes;
+            try
+            {
+                bytes = ProfileDocumentWriter.ReadBoundedBytes(
+                    PythonImportInboxPath,
+                    (int)MaximumPythonSourceBytes);
+            }
+            catch (InvalidDataException)
             {
                 return new PythonScoreImportResult(
                     PythonScoreImportCode.SourceTooLarge,
                     "Python high_scores.json exceeds the 64 KiB import limit.");
-            }
-
-            var bytes = File.ReadAllBytes(PythonImportInboxPath);
-            if (bytes.LongLength > MaximumPythonSourceBytes)
-            {
-                return new PythonScoreImportResult(
-                    PythonScoreImportCode.SourceTooLarge,
-                    "Python high_scores.json changed beyond the 64 KiB import limit.");
             }
 
             var parsed = ParsePythonTopTen(bytes);

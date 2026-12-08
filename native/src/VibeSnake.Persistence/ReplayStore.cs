@@ -81,6 +81,8 @@ public sealed partial class ReplayStore
         try
         {
             Directory.CreateDirectory(ReplayDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(ReplayDirectory);
             using var storeLock = TryAcquireStoreLock();
             if (storeLock is null)
             {
@@ -437,6 +439,10 @@ public sealed partial class ReplayStore
         {
             Directory.CreateDirectory(ReplayDirectory);
             Directory.CreateDirectory(ReplayExportDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(ReplayDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(ReplayExportDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(destination);
             using var storeLock = TryAcquireStoreLock();
             if (storeLock is null)
             {
@@ -599,6 +605,8 @@ public sealed partial class ReplayStore
                     "The selected replay is no longer stored.");
             }
 
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(ReplayDirectory);
             using var storeLock = TryAcquireStoreLock();
             if (storeLock is null)
             {
@@ -892,6 +900,7 @@ public sealed partial class ReplayStore
     private FileStream? TryAcquireStoreLock()
     {
         var lockPath = Path.Combine(ReplayDirectory, StoreLockFileName);
+        ProfileDocumentWriter.RejectReparsePoint(lockPath);
         var stopwatch = Stopwatch.StartNew();
         while (true)
         {

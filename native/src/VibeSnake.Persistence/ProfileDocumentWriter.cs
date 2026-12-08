@@ -14,7 +14,8 @@ internal static class ProfileDocumentWriter
         string path,
         string payload,
         int currentSchemaVersion,
-        IPreferencesWriteOperations? operations = null)
+        IPreferencesWriteOperations? operations = null,
+        Action<string>? extraReplaceCheck = null)
     {
         operations ??= PhysicalPreferencesWriteOperations.Instance;
         var directory = Path.GetDirectoryName(path)!;
@@ -23,12 +24,12 @@ internal static class ProfileDocumentWriter
         RejectReparsePoint(path);
 
         using var fileLock = AcquireLockIfPhysical(path, operations);
-        EnsureReplaceable(path, currentSchemaVersion);
+        EnsureReplaceable(path, currentSchemaVersion, extraReplaceCheck);
         var stage = path + $".tmp-{Guid.NewGuid():N}";
         try
         {
             operations.WriteAllText(stage, payload, new UTF8Encoding(false));
-            EnsureReplaceable(path, currentSchemaVersion);
+            EnsureReplaceable(path, currentSchemaVersion, extraReplaceCheck);
             operations.Move(stage, path, overwrite: true);
         }
         finally
@@ -44,7 +45,7 @@ internal static class ProfileDocumentWriter
         }
     }
 
-    internal static string ReadBoundedUtf8(string path, int maximumBytes = MaximumProfileDocumentBytes)
+    internal static byte[] ReadBoundedBytes(string path, int maximumBytes = MaximumProfileDocumentBytes)
     {
         RejectReparsePoint(path);
         using var stream = new FileStream(
@@ -78,9 +79,15 @@ internal static class ProfileDocumentWriter
             buffer.Write(chunk, 0, read);
         }
 
+        return buffer.ToArray();
+    }
+
+    internal static string ReadBoundedUtf8(string path, int maximumBytes = MaximumProfileDocumentBytes)
+    {
+        var data = ReadBoundedBytes(path, maximumBytes);
         try
         {
-            return StrictUtf8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+            return StrictUtf8.GetString(data);
         }
         catch (DecoderFallbackException exception)
         {
@@ -90,10 +97,18 @@ internal static class ProfileDocumentWriter
 
     internal static void RejectReparsePoint(string path)
     {
-        if ((File.Exists(path) || Directory.Exists(path))
-            && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        try
         {
-            throw new IOException("Refusing to access a symbolic link or junction.");
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException("Refusing to access a symbolic link or junction.");
+            }
+        }
+        catch (FileNotFoundException)
+        {
+        }
+        catch (DirectoryNotFoundException)
+        {
         }
     }
 
@@ -115,17 +130,22 @@ internal static class ProfileDocumentWriter
             FileShare.None);
     }
 
-    private static void EnsureReplaceable(string path, int currentSchemaVersion)
+    private static void EnsureReplaceable(
+        string path,
+        int currentSchemaVersion,
+        Action<string>? extraReplaceCheck)
     {
         if (!File.Exists(path))
         {
             return;
         }
 
+        string existingPayload;
         JsonDocument existing;
         try
         {
-            existing = JsonDocument.Parse(ReadBoundedUtf8(path));
+            existingPayload = ReadBoundedUtf8(path);
+            existing = JsonDocument.Parse(existingPayload);
         }
         catch (Exception exception) when (exception is JsonException or InvalidDataException)
         {
@@ -164,5 +184,7 @@ internal static class ProfileDocumentWriter
                 declared = version;
             }
         }
+
+        extraReplaceCheck?.Invoke(existingPayload);
     }
 }

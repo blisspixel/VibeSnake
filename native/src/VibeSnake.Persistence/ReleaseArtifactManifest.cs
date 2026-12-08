@@ -125,8 +125,14 @@ public sealed record ReleaseArtifactManifest(
 
         try
         {
-            var json = File.ReadAllText(path);
+            var json = ProfileDocumentWriter.ReadBoundedUtf8(path, 8 * 1024 * 1024);
             return Parse(json, enforceRequiredPayload);
+        }
+        catch (InvalidDataException exception)
+        {
+            return new ReleaseArtifactManifestLoadResult(
+                ReleaseArtifactManifestLoadCode.InvalidField,
+                "Could not read artifact manifest: " + exception.Message);
         }
         catch (IOException exception)
         {
@@ -294,7 +300,17 @@ public sealed record ReleaseArtifactManifest(
                     + ").");
             }
 
-            var summed = files.Sum(entry => entry.Bytes);
+            long summed = 0;
+            foreach (var entry in files)
+            {
+                if (entry.Bytes > long.MaxValue - summed)
+                {
+                    return FailField("totalBytes overflowed while summing file entries.");
+                }
+
+                summed += entry.Bytes;
+            }
+
             if (summed != totalBytes)
             {
                 return FailField(

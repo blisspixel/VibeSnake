@@ -555,7 +555,13 @@ public sealed class PersonalBestStore
 
         try
         {
-            return PersonalBestDocument.Read(File.ReadAllText(PersonalBestPath));
+            return PersonalBestDocument.Read(ProfileDocumentWriter.ReadBoundedUtf8(PersonalBestPath));
+        }
+        catch (InvalidDataException exception)
+        {
+            return new PersonalBestLoadResult(
+                PersonalBestLoadCode.InvalidJson,
+                "Personal-best file exceeds safety bounds or is not valid UTF-8: " + exception.Message);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

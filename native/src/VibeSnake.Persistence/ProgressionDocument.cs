@@ -433,7 +433,18 @@ public sealed class ProgressionStore
 
         try
         {
-            return ProgressionDocument.Read(File.ReadAllText(ProgressionPath));
+            return ProgressionDocument.Read(
+                ProfileDocumentWriter.ReadBoundedUtf8(
+                    ProgressionPath,
+                    ProgressionDocument.MaximumDocumentBytes));
+        }
+        catch (InvalidDataException exception)
+        {
+            return new ProgressionLoadResult(
+                exception.Message.Contains("exceeds", StringComparison.OrdinalIgnoreCase)
+                    ? ProgressionLoadCode.TooLarge
+                    : ProgressionLoadCode.InvalidJson,
+                "Progression file could not be read: " + exception.Message);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -135,9 +135,18 @@ public static class CreatorContentCommand
 
         try
         {
+            var manifestArguments = arguments.Skip(5).ToArray();
+            if (manifestArguments.Length > OptionalPackStore.MaximumInstalledPacks + 1)
+            {
+                return WritePackFailure(
+                    output,
+                    "pack-count-exceeded",
+                    $"At most {OptionalPackStore.MaximumInstalledPacks + 1} manifests may be validated together.",
+                    Array.Empty<LoadedManifest>());
+            }
+
             var inventory = ContentInventory.LoadFromFile(arguments[1]);
-            var manifests = arguments
-                .Skip(5)
+            var manifests = manifestArguments
                 .Select(path => new LoadedManifest(
                     SafeFileName(path),
                     ContentPackManifest.CheckCanonicalFile(path, inventory)))

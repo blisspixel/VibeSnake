@@ -116,6 +116,8 @@ public sealed partial class SnakeRun
                 nameof(food));
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(detachedObstacleTicksRemaining);
+
         if (
             (DetachedObstacleTicksRemaining == 0 && _detachedObstacles.Count > 0)
             || (DetachedObstacleTicksRemaining > 0 && _detachedObstacles.Count == 0))
@@ -158,7 +160,10 @@ public sealed partial class SnakeRun
             throw new ArgumentOutOfRangeException(nameof(score));
         }
 
-        ArgumentOutOfRangeException.ThrowIfNegative(comboCount);
+        if (comboCount < 0 || comboCount > MaximumRestorableTick)
+        {
+            throw new ArgumentOutOfRangeException(nameof(comboCount));
+        }
 
         if (ticksSinceLastFood < 0 || ticksSinceLastFood > MaximumRestorableTick)
         {
@@ -652,7 +657,7 @@ public sealed partial class SnakeRun
             Score += awardedPoints;
             if (_config.EnableComboScoring)
             {
-                ComboCount++;
+                ComboCount = checked(ComboCount + 1);
             }
             else
             {
@@ -1658,7 +1663,7 @@ public sealed partial class SnakeRun
 
     private int CalculateFoodPoints(int snakeLength)
     {
-        var nextComboCount = ComboCount + 1;
+        var nextComboCount = checked(ComboCount + 1);
         var points = _config.EnableComboScoring
             ? (int)(_config.FoodScore * CalculateComboMultiplier(nextComboCount))
             : _config.FoodScore;
@@ -2001,9 +2006,12 @@ public sealed partial class SnakeRun
     {
         if (PowerPickup is { } pickup)
         {
+            var starvedOnPickup = Status == RunStatus.Dead
+                && DeathCause == DeathCause.Starvation
+                && pickup.Position == Head;
             if (
                 !IsInBounds(pickup.Position)
-                || _occupied.Contains(pickup.Position)
+                || (_occupied.Contains(pickup.Position) && !starvedOnPickup)
                 || _detachedOccupied.Contains(pickup.Position))
             {
                 throw new ArgumentException(

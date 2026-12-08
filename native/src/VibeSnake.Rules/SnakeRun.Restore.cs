@@ -166,7 +166,10 @@ public sealed partial class SnakeRun
         var randomElement = RequireObject(root.GetProperty("random"), "random");
         var randomState = ReadUInt64String(randomElement, "state");
         var randomIncrement = ReadUInt64String(randomElement, "increment");
-        var body = ReadPoints(root.GetProperty("body"), config);
+        var body = ReadPoints(
+            root.GetProperty("body"),
+            RunConfig.MaximumGridCells,
+            "body");
         var foodElement = root.GetProperty("food");
         GridPoint? food = foodElement.ValueKind == JsonValueKind.Null
             ? null
@@ -179,7 +182,10 @@ public sealed partial class SnakeRun
         GridPoint? baitPosition = baitElement.ValueKind == JsonValueKind.Null
             ? null
             : ReadPoint(baitElement, "baitPosition");
-        var detachedObstacles = ReadPoints(root.GetProperty("detachedObstacles"), config);
+        var detachedObstacles = ReadPoints(
+            root.GetProperty("detachedObstacles"),
+            config.Width * config.Height,
+            "detachedObstacles");
 
         var restored = new SnakeRun(
             config,
@@ -408,24 +414,24 @@ public sealed partial class SnakeRun
 
     private static List<GridPoint> ReadPoints(
         JsonElement element,
-        RunConfig config)
+        int maximumCount,
+        string fieldName)
     {
         if (element.ValueKind != JsonValueKind.Array)
         {
-            throw new InvalidDataException("The body value must be an array.");
+            throw new InvalidDataException($"The {fieldName} value must be an array.");
         }
 
-        var capacity = config.Width * config.Height;
         var count = element.GetArrayLength();
-        if (count > capacity)
+        if (count > maximumCount)
         {
-            throw new InvalidDataException("The body exceeds the grid capacity.");
+            throw new InvalidDataException($"The {fieldName} exceeds its maximum capacity.");
         }
 
         var points = new List<GridPoint>(count);
         foreach (var pointElement in element.EnumerateArray())
         {
-            points.Add(ReadPoint(pointElement, "body segment"));
+            points.Add(ReadPoint(pointElement, $"{fieldName} point"));
         }
 
         return points;
@@ -520,6 +526,17 @@ public sealed partial class SnakeRun
         {
             throw new InvalidDataException(
                 "An active combo cannot exceed its configured window.");
+        }
+
+        if (
+            _sessionFoodEaten > MaximumRestorableTick
+            || _sessionWraps > MaximumRestorableTick
+            || _sessionNearMisses > MaximumRestorableTick
+            || _sessionPowerupsCollected > MaximumRestorableTick
+            || _sessionMaxCombo > MaximumRestorableTick)
+        {
+            throw new InvalidDataException(
+                "Session counters cannot exceed the restorable tick bound.");
         }
 
     }

@@ -216,7 +216,11 @@ public sealed class PlayerDataRecoveryService
         try
         {
             Directory.CreateDirectory(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(BackupsDirectory);
             using var operationLock = AcquireOperationLock();
+            ProfileDocumentWriter.RejectReparsePoint(stagingPath);
+            ProfileDocumentWriter.RejectReparsePoint(backupPath);
             if (Directory.Exists(stagingPath) || Directory.Exists(backupPath))
             {
                 return new PlayerDataResetResult(
@@ -334,6 +338,10 @@ public sealed class PlayerDataRecoveryService
         var stagingPath = Path.Combine(UserDataRoot, ".restoring-" + backupId);
         try
         {
+            ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+            ProfileDocumentWriter.RejectReparsePoint(BackupsDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(backupPath);
+            ProfileDocumentWriter.RejectReparsePoint(stagingPath);
             using var operationLock = AcquireOperationLock();
             var inspection = InspectDirectoryWithoutThrowing(backupPath);
             if (!inspection.CanRestore)
@@ -430,8 +438,11 @@ public sealed class PlayerDataRecoveryService
     private FileStream AcquireOperationLock()
     {
         Directory.CreateDirectory(UserDataRoot);
+        ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+        var lockPath = Path.Combine(UserDataRoot, LockFileName);
+        ProfileDocumentWriter.RejectReparsePoint(lockPath);
         return new FileStream(
-            Path.Combine(UserDataRoot, LockFileName),
+            lockPath,
             FileMode.OpenOrCreate,
             FileAccess.ReadWrite,
             FileShare.None);
@@ -543,7 +554,11 @@ public sealed class PlayerDataRecoveryService
         {
             var source = ResolveRelativePath(sourceRoot, file.RelativePath);
             var destination = ResolveRelativePath(destinationRoot, file.RelativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            ProfileDocumentWriter.RejectReparsePoint(source);
+            ProfileDocumentWriter.RejectReparsePoint(destination);
+            var destinationDirectory = Path.GetDirectoryName(destination)!;
+            Directory.CreateDirectory(destinationDirectory);
+            ProfileDocumentWriter.RejectReparsePoint(destinationDirectory);
             File.Copy(source, destination, overwrite: false);
             var copiedInfo = new FileInfo(destination);
             if (copiedInfo.Length != file.Length
@@ -808,13 +823,13 @@ public sealed class PlayerDataRecoveryService
     private static BackupManifest ReadManifest(string backupDirectory)
     {
         var path = Path.Combine(backupDirectory, ManifestFileName);
-        var info = new FileInfo(path);
-        if (!info.Exists || info.Length > MaximumManifestBytes)
+        if (!File.Exists(path))
         {
             throw new InvalidDataException("Backup manifest is missing or too large.");
         }
 
-        return BackupManifest.Read(File.ReadAllText(path));
+        return BackupManifest.Read(
+            ProfileDocumentWriter.ReadBoundedUtf8(path, (int)MaximumManifestBytes));
     }
 
     private string ResolveUserPath(string relativePath) =>
