@@ -680,11 +680,13 @@ public sealed partial class ReplayStore
     public ReplayLoadResult InspectExternal(string absolutePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(absolutePath);
-        if (!Path.IsPathFullyQualified(absolutePath))
+        if (!Path.IsPathFullyQualified(absolutePath)
+            || absolutePath.StartsWith(@"\\", StringComparison.Ordinal)
+            || absolutePath.StartsWith("//", StringComparison.Ordinal))
         {
             return new ReplayLoadResult(
                 ReplayLoadCode.InvalidName,
-                "An imported replay path must be absolute.");
+                "An imported replay path must be a local absolute path.");
         }
 
         string resolved;
@@ -787,6 +789,7 @@ public sealed partial class ReplayStore
                 return NotFound("The requested replay file does not exist.", fileName);
             }
 
+            ProfileDocumentWriter.RejectReparsePoint(path);
             using var stream = new FileStream(
                 path,
                 FileMode.Open,
@@ -1033,6 +1036,7 @@ public sealed partial class ReplayStore
 
     private static string ComputeFileSha256(string path, long maximumBytes)
     {
+        ProfileDocumentWriter.RejectReparsePoint(path);
         using var stream = new FileStream(
             path,
             FileMode.Open,
@@ -1045,6 +1049,26 @@ public sealed partial class ReplayStore
             throw new IOException("The file exceeds its bounded hashing limit.");
         }
 
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[64 * 1024];
+        long total = 0;
+        while (true)
+        {
+            var read = stream.Read(buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            total = checked(total + read);
+            if (total > maximumBytes)
+            {
+                throw new IOException("The file exceeds its bounded hashing limit.");
+            }
+
+            hash.AppendData(buffer, 0, read);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 }

@@ -27,11 +27,36 @@ public static class AgentHostDataPaths
                 "VIBESNAKE_AGENT_USER_DATA_ROOT must be a fully qualified directory.");
         }
 
+        if (IsUncOrDevicePath(overrideRoot))
+        {
+            throw new InvalidOperationException(
+                "VIBESNAKE_AGENT_USER_DATA_ROOT must be a local directory.");
+        }
+
         var resolved = Path.GetFullPath(overrideRoot);
         if (!Directory.Exists(resolved))
         {
             throw new InvalidOperationException(
                 "VIBESNAKE_AGENT_USER_DATA_ROOT must be an existing directory.");
+        }
+
+        var rootPath = Path.GetPathRoot(resolved);
+        if (string.Equals(
+            resolved.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            rootPath?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "VIBESNAKE_AGENT_USER_DATA_ROOT must not be a filesystem root.");
+        }
+
+        var info = new DirectoryInfo(resolved);
+        if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException(
+                "VIBESNAKE_AGENT_USER_DATA_ROOT must not be a symbolic link or junction.");
         }
 
         if (!string.IsNullOrWhiteSpace(processDirectory)
@@ -46,17 +71,47 @@ public static class AgentHostDataPaths
 
     internal static bool IsSameOrContainedPath(string candidate, string container)
     {
-        var comparison = OperatingSystem.IsWindows()
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
-        var containerPrefix = Path.GetFullPath(container).TrimEnd(
+        var resolvedContainer = ResolveFinalDirectoryPath(container);
+        var resolvedCandidate = ResolveFinalDirectoryPath(candidate);
+        var containerPrefix = resolvedContainer.TrimEnd(
             Path.DirectorySeparatorChar,
             Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var candidatePrefix = Path.GetFullPath(candidate).TrimEnd(
+        var candidatePrefix = resolvedCandidate.TrimEnd(
             Path.DirectorySeparatorChar,
             Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         return candidatePrefix.Equals(containerPrefix, comparison)
             || candidatePrefix.StartsWith(containerPrefix, comparison);
+    }
+
+    private static bool IsUncOrDevicePath(string path) =>
+        path.StartsWith(@"\\", StringComparison.Ordinal)
+        || path.StartsWith("//", StringComparison.Ordinal);
+
+    private static string ResolveFinalDirectoryPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        try
+        {
+            if (Directory.Exists(full))
+            {
+                var target = Directory.ResolveLinkTarget(full, returnFinalTarget: true);
+                if (target is not null)
+                {
+                    return Path.GetFullPath(target.FullName);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return full;
     }
 
     public static string ResolveGodotUserDataRoot()

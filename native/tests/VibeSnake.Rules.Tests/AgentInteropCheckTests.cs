@@ -8,7 +8,7 @@ namespace VibeSnake.Rules.Tests;
 public sealed class AgentInteropCheckTests
 {
     private const string ExpectedHostDigest =
-        "8b8290c0935d0fd4da9394540e8586ddaf948683337f776247b706bca0e216a7";
+        "6856b8a3fb9ad13962672b923d54c6aa9eb808ab07767097372b19a85f45d122";
     private const string ExpectedPluginDigest =
         "36b63fb2d0be8044312b4cfe18b5c62b1ffbffdaf86f9df9fc01172c56dbae25";
 

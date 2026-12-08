@@ -62,7 +62,8 @@ def test_dotnet_quality_contract_is_explicit_and_stable() -> None:
     assert "-- host-package " in host_packager
     assert "validate_agent_host_package.py" not in host_packager
     assert "python " not in host_packager
-    assert "RepositoryChecks/RepositoryChecks.csproj --configuration Release -- plugin" in workflow
+    assert "dotnet restore native/tools/RepositoryChecks/RepositoryChecks.csproj --locked-mode" in workflow
+    assert "RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-restore -- plugin" in workflow
     for script_name in ("write_dependency_inventory.ps1", "inspect_native_artifact.ps1"):
         script = (REPOSITORY_ROOT / "scripts" / script_name).read_text(encoding="utf-8")
         assert "dotnet --version" in script
@@ -222,7 +223,7 @@ def test_ci_runs_the_documented_quality_and_dependency_gates() -> None:
         "./scripts/package_agent_host.ps1 -OutputRoot TestResults/agent-host -Force",
         "VIBESNAKE_AGENT_PLUGIN_ROOT:",
         "VIBESNAKE_AGENT_HOST_ROOT:",
-        "--configuration Release -- interop .",
+        "--configuration Release --no-restore -- interop .",
     ):
         assert required in workflow
 
@@ -280,7 +281,7 @@ def test_ci_runs_the_documented_quality_and_dependency_gates() -> None:
     assert "--configuration Release --no-restore -- remaining-powers ." in workflow
     assert "--configuration Release --no-restore -- core-rules ." in workflow
     assert "--configuration Release --no-restore -- movement ." in workflow
-    assert "--configuration Release -- knowledge ." in workflow
+    assert "--configuration Release --no-restore -- knowledge ." in workflow
 
     pre_commit = (REPOSITORY_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     assert "dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- docs ." in pre_commit
@@ -429,7 +430,8 @@ def test_agent_interoperability_drift_workflow_is_bounded_and_required() -> None
     assert job["runs-on"] == "ubuntu-26.04"
     assert job["timeout-minutes"] == "5"
     raw = path.read_text(encoding="utf-8")
-    assert "--configuration Release -- interop ." in raw
+    assert "dotnet restore native/tools/RepositoryChecks/RepositoryChecks.csproj\n          --locked-mode" in raw
+    assert "--configuration Release --no-restore -- interop ." in raw
     assert "--configuration Release --no-restore -- interop-upstream ." in raw
     assert "actions/setup-python" not in raw
     assert "python scripts/check_agent_interop_upstream.py" not in raw

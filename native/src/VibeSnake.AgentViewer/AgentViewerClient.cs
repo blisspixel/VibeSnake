@@ -139,8 +139,12 @@ public sealed class AgentViewerClient : IDisposable
                 return;
             }
             var token = Encoding.ASCII.GetBytes(_accessToken + "\n");
-            await pipe.WriteAsync(token, cancellationToken).ConfigureAwait(false);
-            await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
+            using (var handshakeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                handshakeTimeout.CancelAfter(ConnectionTimeout);
+                await pipe.WriteAsync(token, handshakeTimeout.Token).ConfigureAwait(false);
+                await pipe.FlushAsync(handshakeTimeout.Token).ConfigureAwait(false);
+            }
 
             long lastSequence = -1;
             AgentViewerFrameV9? lastFrame = null;
@@ -190,7 +194,8 @@ public sealed class AgentViewerClient : IDisposable
                 }
             }
         }
-        catch (Exception exception) when (exception is JsonException or ArgumentException)
+        catch (Exception exception) when (
+            exception is JsonException or ArgumentException or DecoderFallbackException)
         {
             if (!cancellationToken.IsCancellationRequested)
             {
@@ -390,6 +395,8 @@ public sealed class AgentViewerClient : IDisposable
 
     private static bool HasValidObservationShape(AgentObservationV5 observation) =>
         !string.IsNullOrWhiteSpace(observation.MatchId)
+        && observation.MatchId.Length <= 128
+        && !observation.MatchId.Any(char.IsControl)
         && string.Equals(
             observation.RulesetId,
             RulesetIdentity.CurrentId,
@@ -420,10 +427,28 @@ public sealed class AgentViewerClient : IDisposable
         && IsStateHash(observation.StateHash)
         && observation.BoardWidth > 0
         && observation.BoardHeight > 0
+        && observation.Score >= 0
+        && observation.HungerMaximumTicks > 0
+        && observation.HungerTicksRemaining >= 0
+        && observation.HungerTicksRemaining <= observation.HungerMaximumTicks
+        && observation.ComboCount >= 0
+        && observation.ComboMultiplier >= 1.0
         && observation.Body is { Count: > 0 }
+        && observation.Body.Count <= observation.BoardWidth * observation.BoardHeight
+        && IsPointInBounds(observation.Head, observation.BoardWidth, observation.BoardHeight)
+        && observation.Head == observation.Body[^1]
+        && observation.Body.All(point => IsPointInBounds(point, observation.BoardWidth, observation.BoardHeight))
+        && (observation.Food is not { } food
+            || IsPointInBounds(food, observation.BoardWidth, observation.BoardHeight))
+        && (observation.BaitPosition is not { } bait
+            || IsPointInBounds(bait, observation.BoardWidth, observation.BoardHeight))
+        && (observation.PowerPickup is not { } pickup
+            || IsPointInBounds(pickup.Position, observation.BoardWidth, observation.BoardHeight))
         && observation.PendingDirections is not null
+        && observation.PendingDirections.Count <= 2
         && observation.PendingDirections.All(Enum.IsDefined)
         && observation.PreviousEvents is not null
+        && observation.PreviousEvents.Count <= 64
         && observation.PreviousEvents.All(item =>
             item is not null
             && Enum.IsDefined(item.Kind)
@@ -431,6 +456,8 @@ public sealed class AgentViewerClient : IDisposable
             && (item.Cause is not { } cause || Enum.IsDefined(cause))
             && (item.Power is not { } power || Enum.IsDefined(power)))
         && observation.DetachedObstacles is not null
+        && observation.DetachedObstacles.Count <= observation.BoardWidth * observation.BoardHeight
+        && observation.DetachedObstacles.All(point => IsPointInBounds(point, observation.BoardWidth, observation.BoardHeight))
         && Enum.IsDefined(observation.Status)
         && Enum.IsDefined(observation.DeathCause)
         && HasConsistentRunStatus(observation.Status, observation.DeathCause)
@@ -443,6 +470,9 @@ public sealed class AgentViewerClient : IDisposable
         && HasValidStyleProgress(observation)
         && HasValidLessonProgress(observation)
         && HasValidRivalObservation(observation);
+
+    private static bool IsPointInBounds(AgentPointV1 point, int width, int height) =>
+        point.X >= 0 && point.X < width && point.Y >= 0 && point.Y < height;
 
     private static bool HasCanonicalModeConfiguration(AgentObservationV5 observation)
     {
@@ -1132,7 +1162,7 @@ public sealed class AgentViewerClient : IDisposable
 
             if (single[0] == (byte)'\n')
             {
-                return Encoding.UTF8.GetString(buffer.ToArray());
+                return new UTF8Encoding(false, true).GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
             }
 
             buffer.WriteByte(single[0]);

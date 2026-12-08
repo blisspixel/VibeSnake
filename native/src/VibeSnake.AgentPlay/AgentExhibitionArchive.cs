@@ -95,11 +95,17 @@ public sealed record AgentArchivedExhibitionV2(
         string? rivalReplayFileName)
     {
         ArgumentNullException.ThrowIfNull(receipt);
-        ArgumentException.ThrowIfNullOrWhiteSpace(agentReplayFileName);
-        if (rivalReplayFileName is not null && string.IsNullOrWhiteSpace(rivalReplayFileName))
+        if (!IsSafeReplayFileName(agentReplayFileName))
         {
             throw new ArgumentException(
-                "A rival replay file name must be absent or non-empty.",
+                "An agent replay file name must be a single safe JSON file name.",
+                nameof(agentReplayFileName));
+        }
+
+        if (rivalReplayFileName is not null && !IsSafeReplayFileName(rivalReplayFileName))
+        {
+            throw new ArgumentException(
+                "A rival replay file name must be absent or a single safe JSON file name.",
                 nameof(rivalReplayFileName));
         }
 
@@ -157,6 +163,30 @@ public sealed record AgentArchivedExhibitionV2(
                 StringComparison.Ordinal);
     }
 
+    public static bool IsSafeReplayFileName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)
+            || fileName.Length > 160
+            || !string.Equals(fileName, fileName.Trim(), StringComparison.Ordinal)
+            || fileName is "." or ".."
+            || fileName.EndsWith('.')
+            || fileName.Contains("..", StringComparison.Ordinal)
+            || fileName.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+        {
+            return false;
+        }
+
+        foreach (var ch in fileName)
+        {
+            if (char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        return string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Confirms that an entry still describes itself: the receipt recomputes to
     /// its own canonical hashes, and every promoted field still equals the
@@ -164,7 +194,9 @@ public sealed record AgentArchivedExhibitionV2(
     /// treated as corruption rather than as data.
     /// </summary>
     public bool IsSelfConsistent() =>
-        string.Equals(Schema, Contract, StringComparison.Ordinal)
+        Receipt is not null
+        && Receipt.Division is not null
+        && string.Equals(Schema, Contract, StringComparison.Ordinal)
         && AgentExhibitionReceipt.HasCanonicalHash(Receipt)
         && Receipt.DisplayTimeUtc is null
         && string.Equals(ReceiptHash, Receipt.ReceiptHash, StringComparison.Ordinal)
@@ -186,7 +218,8 @@ public sealed record AgentArchivedExhibitionV2(
             StyleContractId,
             Receipt.StyleOutcome?.ContractId,
             StringComparison.Ordinal)
-        && !string.IsNullOrWhiteSpace(AgentReplayFileName)
+        && IsSafeReplayFileName(AgentReplayFileName)
+        && (RivalReplayFileName is null || IsSafeReplayFileName(RivalReplayFileName))
         && (RivalReplayFileName is null) == (Receipt.RivalReplayPayloadHash is null)
         && string.Equals(
             RivalPersonalityId,
@@ -244,11 +277,12 @@ public sealed record AgentExhibitionArchiveV2(
     /// trusted exhibition archive is worse than an empty one.
     /// </summary>
     public bool IsWellFormed() =>
-        string.Equals(Schema, Contract, StringComparison.Ordinal)
+        Entries is not null
+        && string.Equals(Schema, Contract, StringComparison.Ordinal)
         && SchemaVersion == CurrentSchemaVersion
         && Capacity == MaximumEntries
         && Entries.Count <= MaximumEntries
-        && Entries.All(entry => entry.IsSelfConsistent())
+        && Entries.All(entry => entry is not null && entry.IsSelfConsistent())
         && Entries
             .Select(entry => entry.ReceiptHash)
             .Distinct(StringComparer.Ordinal)
@@ -322,10 +356,13 @@ public sealed class AgentExhibitionArchiveStore
     /// </summary>
     public const int MaximumQuarantineSlots = 16;
 
+    public const string LockFileName = "exhibition_archive.lock";
+
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         WriteIndented = true,
+        RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
@@ -486,7 +523,7 @@ public sealed class AgentExhibitionArchiveStore
             {
                 return Refused(
                     AgentExhibitionArchiveCode.ArchiveUnavailable,
-                    "The exhibition archive could not be written: " + exception.Message,
+                    "The exhibition archive could not be written.",
                     loaded);
             }
 
@@ -575,7 +612,7 @@ public sealed class AgentExhibitionArchiveStore
             {
                 return new AgentExhibitionForgetResultV1(
                     AgentExhibitionForgetCode.ArchiveUnavailable,
-                    "The exhibition archive could not be written: " + exception.Message,
+                    "The exhibition archive could not be written.",
                     Array.Empty<AgentExhibitionArchiveDropV1>(),
                     loaded.Recovered,
                     loaded.Migrated,
@@ -635,26 +672,29 @@ public sealed class AgentExhibitionArchiveStore
         var migrated = false;
         var storedSchemaVersion = 0;
         var storedBytes = 0;
+        var wellFormed = false;
         try
         {
-            // Check the size before reading it, so a file that grew outside this
-            // store can never be pulled into memory in full just to be rejected.
-            var length = new FileInfo(path).Length;
-            if (length <= AgentExhibitionArchiveV2.MaximumBytes)
+            if (!IsReparsePoint(_directory) && !IsReparsePoint(path))
             {
-                var bytes = File.ReadAllBytes(path);
-                storedBytes = bytes.Length;
-                storedSchemaVersion = ReadSchemaVersion(bytes);
-                (loaded, migrated) = Deserialize(bytes);
+                var bytes = ReadBoundedBytes(path, AgentExhibitionArchiveV2.MaximumBytes);
+                if (bytes is not null)
+                {
+                    storedBytes = bytes.Length;
+                    storedSchemaVersion = ReadSchemaVersion(bytes);
+                    (loaded, migrated) = Deserialize(bytes);
+                    wellFormed = loaded is not null && loaded.IsWellFormed();
+                }
             }
         }
         catch (Exception exception) when (
-            exception is JsonException or IOException or UnauthorizedAccessException)
+            exception is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             loaded = null;
+            wellFormed = false;
         }
 
-        if (loaded is not null && loaded.IsWellFormed())
+        if (loaded is not null && wellFormed)
         {
             return new LoadedArchive(
                 loaded,
@@ -709,7 +749,9 @@ public sealed class AgentExhibitionArchiveStore
         var upgraded = new List<AgentArchivedExhibitionV2>(legacy.Entries.Count);
         foreach (var entry in legacy.Entries)
         {
-            if (!string.Equals(
+            if (entry is null
+                || entry.Receipt is null
+                || !string.Equals(
                     entry.Schema,
                     AgentExhibitionArchiveV2.LegacyEntryContract,
                     StringComparison.Ordinal)
@@ -718,7 +760,10 @@ public sealed class AgentExhibitionArchiveStore
                 || !string.Equals(
                     entry.ReceiptHash,
                     entry.Receipt.ReceiptHash,
-                    StringComparison.Ordinal))
+                    StringComparison.Ordinal)
+                || !AgentArchivedExhibitionV2.IsSafeReplayFileName(entry.AgentReplayFileName)
+                || (entry.RivalReplayFileName is not null
+                    && !AgentArchivedExhibitionV2.IsSafeReplayFileName(entry.RivalReplayFileName)))
             {
                 return (null, false);
             }
@@ -779,9 +824,100 @@ public sealed class AgentExhibitionArchiveStore
     private void WriteAtomicLocked(byte[] payload)
     {
         Directory.CreateDirectory(_directory);
-        var temporary = Path.Combine(_directory, TemporaryFileName);
-        File.WriteAllBytes(temporary, payload);
-        File.Move(temporary, ArchivePath, overwrite: true);
+        if (IsReparsePoint(_directory) || IsReparsePoint(ArchivePath))
+        {
+            throw new IOException("Refusing to write through a symbolic link or junction.");
+        }
+
+        var lockPath = Path.Combine(_directory, LockFileName);
+        if (IsReparsePoint(lockPath))
+        {
+            throw new IOException("Refusing to lock through a symbolic link or junction.");
+        }
+
+        using var fileLock = new FileStream(
+            lockPath,
+            FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,
+            FileShare.None);
+        var temporary = Path.Combine(_directory, $"{TemporaryFileName}-{Guid.NewGuid():N}");
+        try
+        {
+            using (var stream = new FileStream(
+                temporary,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                4096,
+                FileOptions.WriteThrough))
+            {
+                stream.Write(payload);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, ArchivePath, overwrite: true);
+        }
+        catch
+        {
+            TryDeleteTemporary(temporary);
+            throw;
+        }
+    }
+
+    private static byte[]? ReadBoundedBytes(string path, int maximumBytes)
+    {
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read);
+        if (stream.CanSeek && stream.Length > maximumBytes)
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[Math.Min(16_384, maximumBytes + 1)];
+        var total = 0;
+        while (true)
+        {
+            var remaining = maximumBytes - total + 1;
+            var toRead = Math.Min(chunk.Length, remaining);
+            var read = stream.Read(chunk, 0, toRead);
+            if (read == 0)
+            {
+                return buffer.ToArray();
+            }
+
+            total += read;
+            if (total > maximumBytes)
+            {
+                return null;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+    }
+
+    private static bool IsReparsePoint(string path) =>
+        (File.Exists(path) || Directory.Exists(path))
+        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
+    private static void TryDeleteTemporary(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static byte[] Serialize(AgentExhibitionArchiveV2 archive) =>

@@ -143,6 +143,10 @@ public sealed record ContentPackManifest(
         {
             throw new FileNotFoundException("Content pack does not exist.", fullPath);
         }
+        if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidDataException("Content pack must not be a symbolic link.");
+        }
         if (info.Length > MaximumManifestBytes)
         {
             throw new InvalidDataException(
@@ -899,6 +903,13 @@ public sealed record ContentPackManifest(
         return value;
     }
 
+    private static readonly HashSet<string> ReservedWindowsDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
     private static string RequireSafePath(
         JsonElement parent,
         string name,
@@ -907,13 +918,29 @@ public sealed record ContentPackManifest(
         var value = RequireText(parent, name, location);
         if (value.Length > MaximumPathLength
             || value.Contains('\\')
+            || value.Contains(':')
             || value.StartsWith('/')
             || value.EndsWith('/')
-            || value.Split('/').Any(segment => segment is "" or "." or ".."))
+            || value.Any(char.IsControl)
+            || value.Split('/').Any(IsUnsafePathSegment))
         {
             throw new InvalidDataException($"{location} must use a safe relative POSIX path.");
         }
         return value;
+    }
+
+    private static bool IsUnsafePathSegment(string segment)
+    {
+        if (segment is "" or "." or ".."
+            || segment.EndsWith('.')
+            || segment.EndsWith(' '))
+        {
+            return true;
+        }
+
+        var dotIndex = segment.IndexOf('.');
+        var stem = dotIndex >= 0 ? segment[..dotIndex] : segment;
+        return ReservedWindowsDeviceNames.Contains(stem);
     }
 
     private static int RequireInt(JsonElement parent, string name, string location)

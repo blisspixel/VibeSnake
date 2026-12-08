@@ -557,9 +557,22 @@ public sealed class AgentSessionRegistry : IDisposable
     /// file rather than embedding it, so a caller choosing what to open has to
     /// be told when that file was deleted after archiving.
     /// </summary>
-    private bool ReplayFileExists(string fileName) =>
-        !string.IsNullOrWhiteSpace(fileName)
-        && File.Exists(Path.Combine(_replayStore.ReplayDirectory, fileName));
+    private bool ReplayFileExists(string fileName)
+    {
+        if (!AgentArchivedExhibitionV2.IsSafeReplayFileName(fileName))
+        {
+            return false;
+        }
+
+        var root = Path.GetFullPath(_replayStore.ReplayDirectory).TrimEnd(
+            Path.DirectorySeparatorChar,
+            Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var candidate = Path.GetFullPath(Path.Combine(_replayStore.ReplayDirectory, fileName));
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        return candidate.StartsWith(root, comparison) && File.Exists(candidate);
+    }
 
     private RunReplay? LoadReplayOrNull(string fileName)
     {
