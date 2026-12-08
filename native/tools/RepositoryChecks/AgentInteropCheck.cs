@@ -98,6 +98,7 @@ public static class AgentInteropCheck
         "native/src/VibeSnake.Rules/StationIdentityCatalog.cs",
         "native/tools/VibeSnake.AgentHost/AgentViewerServer.cs",
         "native/tools/VibeSnake.AgentHost/AgentToolArgumentFilter.cs",
+        "native/tools/VibeSnake.AgentHost/LegacyInitializeRejectionFilter.cs",
         "native/tools/VibeSnake.AgentHost/AgentHostContracts.cs",
         "native/tools/VibeSnake.AgentHost/AgentHostDataPaths.cs",
         "native/tools/VibeSnake.AgentHost/AgentResources.cs",

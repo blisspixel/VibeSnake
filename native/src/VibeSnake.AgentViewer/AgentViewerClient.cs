@@ -515,7 +515,7 @@ public sealed class AgentViewerClient : IDisposable
             return true;
         }
 
-        if (!AgentStyleContractCatalog.IsValidProgress(progress)
+        if (!AgentStyleContractCatalog.IsValidProgress(progress, observation.MaximumSteps)
             || !SupportsStyleMode(progress.ContractId, observation.ModeId))
         {
             return false;
@@ -551,7 +551,7 @@ public sealed class AgentViewerClient : IDisposable
     }
 
     private static bool HasValidCrownchaserContinuity(
-        AgentStyleCriterionProgressV3 continuity,
+        AgentStyleCriterionProgressV4 continuity,
         AgentObservationV5 observation)
     {
         var metrics = observation.EpisodeMetrics;
@@ -706,7 +706,7 @@ public sealed class AgentViewerClient : IDisposable
 
     private static bool HasValidStyleOutcome(
         AgentStyleOutcomeV3 outcome,
-        AgentStyleProgressV3 progress,
+        AgentStyleProgressV4 progress,
         string modeId) =>
         AgentStyleContractCatalog.IsValidOutcome(outcome)
         && SupportsStyleMode(outcome.ContractId, modeId)
@@ -718,8 +718,8 @@ public sealed class AgentViewerClient : IDisposable
             && definition.SupportedModeIds.Contains(modeId, StringComparer.Ordinal));
 
     private static bool HasSameStyleIdentity(
-        AgentStyleProgressV3? expected,
-        AgentStyleProgressV3? actual)
+        AgentStyleProgressV4? expected,
+        AgentStyleProgressV4? actual)
     {
         if (expected is null || actual is null)
         {
@@ -737,8 +737,8 @@ public sealed class AgentViewerClient : IDisposable
     }
 
     private static bool HasSameCriterionIdentity(
-        IReadOnlyList<AgentStyleCriterionProgressV3> expected,
-        IReadOnlyList<AgentStyleCriterionProgressV3> actual)
+        IReadOnlyList<AgentStyleCriterionProgressV4> expected,
+        IReadOnlyList<AgentStyleCriterionProgressV4> actual)
     {
         if (expected.Count != 2 || actual.Count != 2)
         {
@@ -767,7 +767,7 @@ public sealed class AgentViewerClient : IDisposable
     }
 
     private static bool HasSameStyleProgress(
-        AgentStyleProgressV3 progress,
+        AgentStyleProgressV4 progress,
         AgentStyleOutcomeV3 outcome)
     {
         if (!string.Equals(progress.ContractId, outcome.ContractId, StringComparison.Ordinal)

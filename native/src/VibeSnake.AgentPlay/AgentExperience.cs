@@ -76,6 +76,12 @@ public sealed record AgentStyleContractDefinitionV2(
     IReadOnlyList<AgentStyleCriterionDefinitionV2> Criteria,
     IReadOnlyList<string> SupportedModeIds);
 
+public enum AgentStyleCriterionFeasibility : byte
+{
+    Open = 0,
+    UnreachableUnderStepCap = 1,
+}
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AgentStyleCriterionProgressV3(
     string CriterionId,
@@ -89,18 +95,44 @@ public sealed record AgentStyleCriterionProgressV3(
     bool ThresholdReached);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentStyleProgressV3(
+public sealed record AgentStyleCriterionProgressV4(
+    string CriterionId,
+    string DisplayName,
+    AgentStyleCriterionComparator Comparator,
+    AgentStyleCriterionUnit Unit,
+    int Current,
+    int Target,
+    long? Numerator,
+    long? Denominator,
+    bool ThresholdReached,
+    AgentStyleCriterionFeasibility Feasibility)
+{
+    public AgentStyleCriterionProgressV3 ToOutcomeCriterion() =>
+        new(
+            CriterionId,
+            DisplayName,
+            Comparator,
+            Unit,
+            Current,
+            Target,
+            Numerator,
+            Denominator,
+            ThresholdReached);
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AgentStyleProgressV4(
     string Schema,
     string ContractId,
     string DisplayName,
     string EvaluationPolicyId,
-    IReadOnlyList<AgentStyleCriterionProgressV3> Criteria,
+    IReadOnlyList<AgentStyleCriterionProgressV4> Criteria,
     int ThresholdsReached,
     bool AllThresholdsReached)
 {
-    public const string Contract = "vibesnake-agent-style-progress-v3";
+    public const string Contract = "vibesnake-agent-style-progress-v4";
 
-    public bool Equals(AgentStyleProgressV3? other) =>
+    public bool Equals(AgentStyleProgressV4? other) =>
         other is not null
         && string.Equals(Schema, other.Schema, StringComparison.Ordinal)
         && string.Equals(ContractId, other.ContractId, StringComparison.Ordinal)
@@ -224,31 +256,96 @@ public static class AgentStyleContractCatalog
 
     internal static void ValidateMode(string id, string modeId)
     {
-        var definition = Get(id);
-        if (!definition.SupportedModeIds.Contains(modeId, StringComparer.Ordinal))
+        if (TryFormatModeMismatchMessage(id, modeId, out var message))
         {
-            throw new ArgumentException(
-                $"Style contract {id} does not support mode {modeId}.",
-                nameof(modeId));
+            throw new ArgumentException(message);
         }
     }
 
-    public static bool IsValidProgress(AgentStyleProgressV3? progress)
+    public static bool TryFormatModeMismatchMessage(
+        string id,
+        string modeId,
+        out string message)
+    {
+        var definition = Get(id);
+        if (definition.SupportedModeIds.Contains(modeId, StringComparer.Ordinal))
+        {
+            message = string.Empty;
+            return false;
+        }
+
+        var supported = string.Join(", ", definition.SupportedModeIds);
+        var modesClause = definition.SupportedModeIds.Count == 1
+            ? $"mode {supported} only"
+            : $"modes {supported}";
+        message = $"Style contract {definition.Id} supports {modesClause} "
+            + $"(vibesnake://agent/styles); received modeId \"{modeId}\". "
+            + "No match was started.";
+        return true;
+    }
+
+    public static AgentStyleCriterionFeasibility ExpectedFeasibility(
+        AgentStyleCriterionDefinitionV2 definition,
+        int maximumSteps)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumSteps);
+        return definition.Comparator == AgentStyleCriterionComparator.AtLeast
+            && definition.Unit == AgentStyleCriterionUnit.Count
+            && definition.Target > maximumSteps
+            ? AgentStyleCriterionFeasibility.UnreachableUnderStepCap
+            : AgentStyleCriterionFeasibility.Open;
+    }
+
+    public static bool IsValidProgress(
+        AgentStyleProgressV4? progress,
+        int? maximumSteps = null)
     {
         if (progress is null
             || !string.Equals(
                 progress.Schema,
-                AgentStyleProgressV3.Contract,
-                StringComparison.Ordinal))
+                AgentStyleProgressV4.Contract,
+                StringComparison.Ordinal)
+            || maximumSteps is <= 0)
         {
             return false;
+        }
+
+        if (progress.Criteria is not { Count: 2 })
+        {
+            return false;
+        }
+
+        AgentStyleContractDefinitionV2 definition;
+        try
+        {
+            definition = Get(progress.ContractId);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < progress.Criteria.Count; index++)
+        {
+            var criterion = progress.Criteria[index];
+            if (criterion is null || !Enum.IsDefined(criterion.Feasibility))
+            {
+                return false;
+            }
+
+            if (maximumSteps is { } cap
+                && criterion.Feasibility != ExpectedFeasibility(definition.Criteria[index], cap))
+            {
+                return false;
+            }
         }
 
         return IsValidEvidence(
             progress.ContractId,
             progress.DisplayName,
             progress.EvaluationPolicyId,
-            progress.Criteria,
+            progress.Criteria.Select(criterion => criterion.ToOutcomeCriterion()).ToArray(),
             progress.ThresholdsReached,
             progress.AllThresholdsReached);
     }

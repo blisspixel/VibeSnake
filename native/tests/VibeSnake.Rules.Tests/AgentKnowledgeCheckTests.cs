@@ -11,7 +11,7 @@ public sealed class AgentKnowledgeCheckTests
         {
             ["experience.md"] = "596c9b8189d8260e7d8bdd3126ea364f62ff47ae2c698f7543584954ef43cfa1",
             ["index.md"] = "7c728d11b8c9d671659112bd5b696ddfbe6929e3ef6397e6999aaaf1d69dfded",
-            ["protocol.md"] = "a858f7187e1f1e6b6d30f2adb97adc3ca41a217c5bbd6dc5d7aa1c4db67b1682",
+            ["protocol.md"] = "6fbfec775ba6aab3254749ec6437eb79a7d47b1ca8894ae9e90b1c91e8ec410d",
             ["replays.md"] = "a2737d943f4b282a70b022fa52e118989f6d5cd1e6476ebef0eec391b66dd4cf",
             ["rules.md"] = "fa714b545ddec9bceb5b00029c7d47b461798c8445d9d7035d78d091480caa3d",
         };
@@ -151,11 +151,11 @@ public sealed class AgentKnowledgeCheckTests
 
             File.WriteAllText(
                 baselinePath,
-                baseline.Replace("\"host_version\": \"0.18.4\"", "\"host_version\": \"9.9.9\"", StringComparison.Ordinal),
+                baseline.Replace("\"host_version\": \"0.18.5\"", "\"host_version\": \"9.9.9\"", StringComparison.Ordinal),
                 new UTF8Encoding(false));
             AssertFailure(
                 AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
-                "host source version 0.18.4 does not match baseline 9.9.9");
+                "host source version 0.18.5 does not match baseline 9.9.9");
 
             File.WriteAllBytes(baselinePath, [0xff]);
             Assert.False(AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)).Passed);

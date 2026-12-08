@@ -11079,7 +11079,10 @@ public partial class Main : Node2D
         var lessonProgress = observation.LessonProgress;
         var lessonOutcome = _agentViewerFrame.LessonOutcome;
         IReadOnlyList<AgentStyleCriterionProgressV3>? styleCriteria =
-            styleOutcome?.Criteria ?? styleProgress?.Criteria;
+            styleOutcome?.Criteria
+            ?? styleProgress?.Criteria
+                .Select(criterion => criterion.ToOutcomeCriterion())
+                .ToArray();
         IReadOnlyList<AgentLessonRequirementProgressV2>? lessonRequirements =
             lessonOutcome?.Requirements ?? lessonProgress?.Requirements;
         var styleReplayVerified = styleOutcome is not null;

@@ -65,7 +65,9 @@ public sealed class AgentViewerClientTests
         Assert.True(completed.VerifiedResultAvailable);
         var outcome = Assert.IsType<AgentStyleOutcomeV3>(completed.StyleOutcome);
         Assert.Equal(AgentStyleOutcomeV3.Contract, outcome.Schema);
-        Assert.Equal(completed.Observation.StyleContract!.Criteria, outcome.Criteria);
+        Assert.Equal(
+            completed.Observation.StyleContract!.Criteria.Select(c => c.ToOutcomeCriterion()),
+            outcome.Criteria);
         Assert.Equal(
             registry.GetResult(started.MatchHandle).Result!.ReplayPayloadHash,
             outcome.ReplayPayloadHash);
@@ -737,7 +739,7 @@ public sealed class AgentViewerClientTests
             9UL,
             AgentSeedVisibility.Open,
             styleContractId: AgentStyleContractCatalog.StillwaterId)).Observe();
-        var progress = Assert.IsType<AgentStyleProgressV3>(observation.StyleContract);
+        var progress = Assert.IsType<AgentStyleProgressV4>(observation.StyleContract);
         var count = progress.Criteria[0];
         var rate = progress.Criteria[1];
         var vibeConfig = RunModeCatalog.CreateConfig(RunModeCatalog.Vibe);
@@ -746,9 +748,26 @@ public sealed class AgentViewerClientTests
             RunModeCatalog.VibeId,
             vibeConfig,
             SnakeRun.Create(10UL, vibeConfig).GetSnapshot()).Snapshot();
-        AgentStyleProgressV3[] invalidProgress =
+        AgentStyleProgressV4[] invalidProgress =
         [
             progress with { Schema = "vibesnake-agent-style-progress-v1" },
+            progress with { Schema = "vibesnake-agent-style-progress-v3" },
+            progress with
+            {
+                Criteria =
+                [
+                    count with { Feasibility = AgentStyleCriterionFeasibility.UnreachableUnderStepCap },
+                    rate,
+                ],
+            },
+            progress with
+            {
+                Criteria =
+                [
+                    count with { Feasibility = (AgentStyleCriterionFeasibility)byte.MaxValue },
+                    rate,
+                ],
+            },
             progress with { ContractId = "unknown" },
             progress with { DisplayName = "Other" },
             progress with { EvaluationPolicyId = "other-policy" },
@@ -924,7 +943,7 @@ public sealed class AgentViewerClientTests
                 "vibesnake-agent-passport-v2",
                 StringComparison.Ordinal),
             validPayload.Replace(
-                AgentStyleProgressV3.Contract,
+                AgentStyleProgressV4.Contract,
                 "vibesnake-agent-style-progress-v1",
                 StringComparison.Ordinal),
         ];
@@ -1524,10 +1543,10 @@ public sealed class AgentViewerClientTests
                 AgentSeedVisibility.Open,
                 styleContractId: styleId)).Observe();
 
-        AgentStyleProgressV3 ReplaceCriterion(
-            AgentStyleProgressV3 progress,
+        AgentStyleProgressV4 ReplaceCriterion(
+            AgentStyleProgressV4 progress,
             int index,
-            AgentStyleCriterionProgressV3 criterion,
+            AgentStyleCriterionProgressV4 criterion,
             int criteriaSatisfied = 0) =>
             progress with
             {

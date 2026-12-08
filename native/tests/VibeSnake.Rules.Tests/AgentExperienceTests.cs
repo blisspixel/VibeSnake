@@ -364,7 +364,9 @@ public sealed class AgentExperienceTests
         var outcome = Assert.IsType<AgentStyleOutcomeV3>(result.StyleOutcome);
         Assert.Equal(AgentStyleOutcomeV3.Contract, outcome.Schema);
         Assert.Equal(response.Observation.StyleContract.ContractId, outcome.ContractId);
-        Assert.Equal(response.Observation.StyleContract.Criteria, outcome.Criteria);
+        Assert.Equal(
+            response.Observation.StyleContract.Criteria.Select(c => c.ToOutcomeCriterion()),
+            outcome.Criteria);
         Assert.False(outcome.AllThresholdsReached);
         Assert.Equal(result.ReplayPayloadHash, outcome.ReplayPayloadHash);
         Assert.Equal(
@@ -372,7 +374,8 @@ public sealed class AgentExperienceTests
             AgentStyleEvidenceReplayEvaluator.EvaluateProgress(
                 AgentStyleContractCatalog.StillwaterId,
                 RunModeCatalog.VibeId,
-                result.VerifiedReplay));
+                result.VerifiedReplay,
+                response.Observation.MaximumSteps));
         Assert.Equal(
             outcome,
             AgentStyleEvidenceReplayEvaluator.EvaluateOutcome(

@@ -13,7 +13,7 @@ internal static class AgentObservationProjector
         AgentMatchLifecycle lifecycle,
         AgentEpisodeMetricsV1 metrics,
         AgentRivalObservationV1? rival,
-        AgentStyleProgressV3? styleProgress = null,
+        AgentStyleProgressV4? styleProgress = null,
         AgentLessonProgressV3? lessonProgress = null)
     {
         ArgumentNullException.ThrowIfNull(options);

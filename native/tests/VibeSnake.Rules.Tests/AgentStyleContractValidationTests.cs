@@ -249,8 +249,8 @@ public sealed class AgentStyleContractValidationTests
     }
 
     private static void AssertInvalidFirstCriterion(
-        AgentStyleProgressV3 valid,
-        AgentStyleCriterionProgressV3 criterion)
+        AgentStyleProgressV4 valid,
+        AgentStyleCriterionProgressV4 criterion)
     {
         Assert.False(AgentStyleContractCatalog.IsValidProgress(
             valid with
@@ -260,8 +260,8 @@ public sealed class AgentStyleContractValidationTests
     }
 
     private static void AssertInvalidSecondCriterion(
-        AgentStyleProgressV3 valid,
-        AgentStyleCriterionProgressV3 criterion)
+        AgentStyleProgressV4 valid,
+        AgentStyleCriterionProgressV4 criterion)
     {
         Assert.False(AgentStyleContractCatalog.IsValidProgress(
             valid with
@@ -270,12 +270,12 @@ public sealed class AgentStyleContractValidationTests
             }));
     }
 
-    private static AgentStyleProgressV3 ValidProgress(string contractId)
+    private static AgentStyleProgressV4 ValidProgress(string contractId)
     {
         var definition = AgentStyleContractCatalog.Get(contractId);
         var criteria = definition.Criteria.Select(ValidCriterion).ToArray();
-        return new AgentStyleProgressV3(
-            AgentStyleProgressV3.Contract,
+        return new AgentStyleProgressV4(
+            AgentStyleProgressV4.Contract,
             definition.Id,
             definition.DisplayName,
             definition.EvaluationPolicyId,
@@ -284,7 +284,7 @@ public sealed class AgentStyleContractValidationTests
             AllThresholdsReached: true);
     }
 
-    private static AgentStyleCriterionProgressV3 ValidCriterion(
+    private static AgentStyleCriterionProgressV4 ValidCriterion(
         AgentStyleCriterionDefinitionV2 definition)
     {
         var (numerator, denominator) = definition.Target switch
@@ -294,7 +294,7 @@ public sealed class AgentStyleContractValidationTests
             6_500 => (13L, 20L),
             _ => ((long?)null, (long?)null),
         };
-        return new AgentStyleCriterionProgressV3(
+        return new AgentStyleCriterionProgressV4(
             definition.Id,
             definition.DisplayName,
             definition.Comparator,
@@ -303,18 +303,19 @@ public sealed class AgentStyleContractValidationTests
             definition.Target,
             numerator,
             denominator,
-            ThresholdReached: true);
+            ThresholdReached: true,
+            AgentStyleCriterionFeasibility.Open);
     }
 
     private static AgentStyleOutcomeV3 Outcome(
-        AgentStyleProgressV3 progress,
+        AgentStyleProgressV4 progress,
         string replayPayloadHash) =>
         new(
             AgentStyleOutcomeV3.Contract,
             progress.ContractId,
             progress.DisplayName,
             progress.EvaluationPolicyId,
-            progress.Criteria,
+            Array.AsReadOnly(progress.Criteria.Select(criterion => criterion.ToOutcomeCriterion()).ToArray()),
             progress.ThresholdsReached,
             progress.AllThresholdsReached,
             replayPayloadHash);

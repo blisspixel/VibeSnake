@@ -13,7 +13,7 @@ namespace VibeSnake.AgentHost;
 public static class Program
 {
     public const string HostName = "vibesnake-agent-host";
-    public const string HostVersion = "0.18.4";
+    public const string HostVersion = "0.18.5";
     public const string McpProtocolVersion = "2026-07-28";
 
     public static async Task<int> Main(string[] args)
@@ -71,6 +71,10 @@ public static class Program
                 };
             })
             .WithStdioServerTransport()
+            .WithMessageFilters(filters =>
+            {
+                LegacyInitializeRejectionFilter.Register(filters, McpProtocolVersion);
+            })
             .WithRequestFilters(filters =>
             {
                 filters.AddCallToolFilter(

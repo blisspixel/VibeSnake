@@ -4,6 +4,8 @@ Notable player-facing and engineering changes are recorded here. The project is 
 
 ## Unreleased
 
+- Advance Agent Host to `0.18.5` for [#48](https://github.com/blisspixel/VibeSnake/issues/48), [#49](https://github.com/blisspixel/VibeSnake/issues/49), [#50](https://github.com/blisspixel/VibeSnake/issues/50), and [#51](https://github.com/blisspixel/VibeSnake/issues/51): live style progress advances to `vibesnake-agent-style-progress-v4` (style catalog v4) with closed `feasibility` (`open` or `unreachable_under_step_cap`) on step-bounded `at_least` count criteria, style/mode mismatch refusals name the supported modes, `vibesnake://agent/styles`, the received `modeId`, and `No match was started.` cleanly, and legacy `initialize` rejections echo the client's requested protocol version, list `supported: ["2026-07-28"]`, and include `server/discover` guidance.
+
 - Advance the exact .NET LTS SDK pin to 10.0.404 and pin hosted Ubuntu CI, interoperability-drift, and source-release workflows to `ubuntu-26.04` for [#53](https://github.com/blisspixel/VibeSnake/issues/53).
 
 - Root instructions now point agents at the contributing, testing, code-quality, status, and roadmap documents and keep the command lists in those documents. New issues use a work-item form with a goal, scope, must-not-touch list, and checks that can fail. A playtest note form keeps freeform notes available while blank issues stay disabled. This records the intake for [#52](https://github.com/blisspixel/VibeSnake/issues/52).
