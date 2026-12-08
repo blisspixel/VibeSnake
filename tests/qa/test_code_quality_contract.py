@@ -40,13 +40,13 @@ def test_dotnet_quality_contract_is_explicit_and_stable() -> None:
 
     global_config = json.loads((REPOSITORY_ROOT / "global.json").read_text(encoding="utf-8"))
     toolchain = json.loads((REPOSITORY_ROOT / "native" / "toolchain.json").read_text(encoding="utf-8"))
-    assert global_config["sdk"]["version"] == "10.0.403"
+    assert global_config["sdk"]["version"] == "10.0.404"
     assert global_config["sdk"]["rollForward"] == "disable"
     assert global_config["sdk"]["allowPrerelease"] is False
     assert toolchain["dotnetSdk"]["version"] == global_config["sdk"]["version"]
 
     workflow = (REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert workflow.count("dotnet-version: 10.0.403") == 6
+    assert workflow.count("dotnet-version: 10.0.404") == 6
     validator_installs = re.findall(
         r"python -m pip install --require-hashes --only-binary=:all:\s+-r requirements-ci\.lock",
         workflow,
@@ -426,7 +426,7 @@ def test_agent_interoperability_drift_workflow_is_bounded_and_required() -> None
         "workflow_dispatch": "",
     }
     job = workflow["jobs"]["upstream-drift"]
-    assert job["runs-on"] == "ubuntu-latest"
+    assert job["runs-on"] == "ubuntu-26.04"
     assert job["timeout-minutes"] == "5"
     raw = path.read_text(encoding="utf-8")
     assert "--configuration Release -- interop ." in raw

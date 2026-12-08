@@ -21,7 +21,7 @@ jobs:
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
 
     steps:
@@ -104,7 +104,7 @@ jobs:
     name: Publish qualified source build
     if: needs.package.result == 'success'
     needs: package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: read
@@ -137,7 +137,7 @@ jobs:
 
           **Native source player**
 
-          Download \`VibeSnake-player-source.zip\`, verify it against \`SHA256SUMS.txt\`, and unzip it. PowerShell 7 and the .NET 10.0.403 SDK are required. The launcher downloads and verifies the pinned Godot 4.7.1 .NET editor on first use.
+          Download \`VibeSnake-player-source.zip\`, verify it against \`SHA256SUMS.txt\`, and unzip it. PowerShell 7 and the .NET 10.0.404 SDK are required. The launcher downloads and verifies the pinned Godot 4.7.1 .NET editor on first use.
 
           \`\`\`powershell
           cd VibeSnake
