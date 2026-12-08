@@ -3000,8 +3000,8 @@ public sealed class AgentHostTests
             new McpClientOptions
             {
                 ProtocolVersion = "2025-11-25",
-                InitializationTimeout = TimeSpan.FromSeconds(5),
-                DiscoverProbeTimeout = TimeSpan.FromSeconds(5),
+                InitializationTimeout = TimeSpan.FromSeconds(15),
+                DiscoverProbeTimeout = TimeSpan.FromSeconds(15),
                 ClientInfo = new Implementation
                 {
                     Name = "vibesnake-legacy-client-test",

@@ -340,7 +340,7 @@ internal static class ContentPackQualification
           "description": "Required offline fixture.",
           "compatibility": {
             "gameVersion": { "minInclusive": "0.3.0", "maxExclusive": "1.1.0" },
-            "ruleset": { "id": "vibesnake-core", "minInclusive": 4, "maxExclusive": 5 }
+            "ruleset": { "id": "vibesnake-core", "minInclusive": 5, "maxExclusive": 6 }
           },
           "inventory": {
             "schemaVersion": 1,
@@ -384,7 +384,7 @@ internal static class ContentPackQualification
           "description": "Optional radio fixture.",
           "compatibility": {
             "gameVersion": { "minInclusive": "0.3.0", "maxExclusive": "1.1.0" },
-            "ruleset": { "id": "vibesnake-core", "minInclusive": 4, "maxExclusive": 5 }
+            "ruleset": { "id": "vibesnake-core", "minInclusive": 5, "maxExclusive": 6 }
           },
           "inventory": {
             "schemaVersion": 1,
