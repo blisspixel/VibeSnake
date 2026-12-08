@@ -17,7 +17,7 @@ The sole implementation stack is Godot 4.7.1, .NET 10, and pure C# rules under `
 
 This is active `0.3.0-alpha.1` development. Automated Windows, macOS, and Linux qualification is extensive, but Store-ready 1.0 is not ready. Physical-device review, named-hardware performance, approved content packs, signing, and structured human playtesting remain release gates. See [current status](docs/release/STATUS.md) and the [roadmap](ROADMAP.md) for the evidence-backed details.
 
-Download the current source snapshot and checksums from the [latest development release](https://github.com/blisspixel/VibeSnake/releases). Its notes list the latest completed changes. This source and reference prerelease updates only after CI passes on its exact `main` revision.
+Download the current source snapshot and checksums from the [latest development release](https://github.com/blisspixel/VibeSnake/releases). Its notes list the latest completed changes. This source prerelease updates only after CI passes on its exact `main` revision.
 
 ## Current native build
 
@@ -148,7 +148,7 @@ The native quality loop builds the Godot project, runs the C# contract suite wit
 ./scripts/test_native.ps1
 ```
 
-What that loop qualifies, which routes stay outside `all`, and which Python tools remain is in [repository qualification](docs/guides/DEVELOPMENT.md#repository-qualification). The ordered removal gates are in the [migration map](docs/engineering/MIGRATION_MAP.md#repository-wide-python-retirement). Contribution requirements are in [CONTRIBUTING.md](CONTRIBUTING.md).
+What that loop qualifies and which routes stay outside `all` are in [repository qualification](docs/guides/DEVELOPMENT.md#repository-qualification). The completed Python retirement record is in the [migration map](docs/engineering/MIGRATION_MAP.md#repository-wide-python-retirement). Contribution requirements are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

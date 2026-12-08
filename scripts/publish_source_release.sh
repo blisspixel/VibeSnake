@@ -57,8 +57,10 @@ verify_assets() {
   local destination="$1"
   mkdir "$destination"
   gh release download "$tag" --repo "$repo" --dir "$destination"
-  diff <(find "$assets" -maxdepth 1 -type f -printf '%f\n' | sort) \
-       <(find "$destination" -maxdepth 1 -type f -printf '%f\n' | sort)
+  local expected_files actual_files
+  expected_files="$(cd "$assets" && find . -maxdepth 1 -type f | sed 's|^\./||' | LC_ALL=C sort)"
+  actual_files="$(cd "$destination" && find . -maxdepth 1 -type f | sed 's|^\./||' | LC_ALL=C sort)"
+  diff <(printf '%s\n' "$expected_files") <(printf '%s\n' "$actual_files")
   for file in "$assets"/*; do
     [[ -f "$file" && ! -L "$file" ]]
     cmp -- "$file" "$destination/$(basename "$file")"

@@ -2001,17 +2001,51 @@ public sealed class AgentHostTests
     }
 
     [Fact]
-    public void Invalid_user_data_root_is_a_one_line_configuration_error()
+    public async Task Invalid_user_data_root_is_a_one_line_configuration_error()
     {
-        var assembly = typeof(Program).Assembly.Location;
+        var assembly = ResolveHostAssemblyForChildProcess();
         Assert.True(File.Exists(assembly));
-        foreach (var (value, message) in new (string Value, string Message)[]
+        var missingDirectory = Path.Combine(
+            Path.GetPathRoot(assembly) ?? "/",
+            "nonexistent",
+            "dir",
+            "x");
+        var cases = new (string Value, string Message)[]
         {
             ("relative/path",
                 "VIBESNAKE_AGENT_USER_DATA_ROOT must be a fully qualified directory."),
-            (Path.Combine(Path.GetPathRoot(assembly) ?? "/", "nonexistent", "dir", "x"),
+            (missingDirectory,
                 "VIBESNAKE_AGENT_USER_DATA_ROOT must be an existing directory."),
-        })
+        };
+
+        // Exercise Program.Main in-process for deterministic coverage of its exit-code-2
+        // configuration guard without launching Coverlet-instrumented child assemblies.
+        var previousRoot = Environment.GetEnvironmentVariable(
+            AgentHostDataPaths.UserDataRootEnvironmentVariable);
+        var originalError = Console.Error;
+        try
+        {
+            foreach (var (value, message) in cases)
+            {
+                Environment.SetEnvironmentVariable(
+                    AgentHostDataPaths.UserDataRootEnvironmentVariable,
+                    value);
+                using var capturedError = new StringWriter();
+                Console.SetError(capturedError);
+                var exitCode = await Program.Main([]);
+                Assert.Equal(2, exitCode);
+                Assert.Equal(message + Environment.NewLine, capturedError.ToString());
+            }
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            Environment.SetEnvironmentVariable(
+                AgentHostDataPaths.UserDataRootEnvironmentVariable,
+                previousRoot);
+        }
+
+        foreach (var (value, message) in cases)
         {
             using var process = new Process();
             process.StartInfo = new ProcessStartInfo
@@ -2878,13 +2912,62 @@ public sealed class AgentHostTests
             finished.StructuredContent!.Value.GetProperty("end_reason").GetString());
     }
 
+    private static string ResolveHostAssemblyForChildProcess()
+    {
+        var packagedRoot = Environment.GetEnvironmentVariable(
+            "VIBESNAKE_AGENT_PLUGIN_ROOT");
+        if (!string.IsNullOrWhiteSpace(packagedRoot))
+        {
+            var options = CreateHostTransportOptions();
+            if (options.Arguments is { Count: 1 } && File.Exists(options.Arguments[0]))
+            {
+                return options.Arguments[0];
+            }
+        }
+
+        var testAssemblyLocation = typeof(Program).Assembly.Location;
+        var tfmDirectory = Path.GetDirectoryName(testAssemblyLocation);
+        var configurationDirectory = tfmDirectory is null
+            ? null
+            : Path.GetDirectoryName(tfmDirectory);
+        var tfmName = tfmDirectory is null ? null : Path.GetFileName(tfmDirectory);
+        var configurationName = configurationDirectory is null
+            ? null
+            : Path.GetFileName(configurationDirectory);
+
+        if (!string.IsNullOrWhiteSpace(tfmName) && !string.IsNullOrWhiteSpace(configurationName))
+        {
+            var current = new DirectoryInfo(tfmDirectory!);
+            while (current is not null)
+            {
+                var candidate = Path.Combine(
+                    current.FullName,
+                    "native",
+                    "tools",
+                    "VibeSnake.AgentHost",
+                    "bin",
+                    configurationName,
+                    tfmName,
+                    "VibeSnake.AgentHost.dll");
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+
+                current = current.Parent;
+            }
+        }
+
+        return testAssemblyLocation;
+    }
+
     private static StdioClientTransportOptions CreateHostTransportOptions()
     {
         var packagedRoot = Environment.GetEnvironmentVariable(
             "VIBESNAKE_AGENT_PLUGIN_ROOT");
         if (string.IsNullOrWhiteSpace(packagedRoot))
         {
-            var sourceHostAssembly = typeof(Program).Assembly.Location;
+            var sourceHostAssembly = ResolveHostAssemblyForChildProcess();
             Assert.True(
                 File.Exists(sourceHostAssembly),
                 $"Agent host assembly is missing: {sourceHostAssembly}");
@@ -2991,8 +3074,8 @@ public sealed class AgentHostTests
         {
             Name = "Vibe Snake Legacy Protocol Rejection Test",
             Command = "dotnet",
-            Arguments = [typeof(Program).Assembly.Location],
-            ShutdownTimeout = TimeSpan.FromSeconds(2),
+            Arguments = [ResolveHostAssemblyForChildProcess()],
+            ShutdownTimeout = TimeSpan.FromSeconds(5),
         });
 
         var exception = await Record.ExceptionAsync(() => McpClient.CreateAsync(
@@ -3031,7 +3114,7 @@ public sealed class AgentHostTests
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        startInfo.ArgumentList.Add(typeof(Program).Assembly.Location);
+        startInfo.ArgumentList.Add(ResolveHostAssemblyForChildProcess());
         startInfo.Environment[AgentHostDataPaths.UserDataRootEnvironmentVariable] = temporary.Path;
 
         using var process = System.Diagnostics.Process.Start(startInfo)
@@ -3063,11 +3146,12 @@ public sealed class AgentHostTests
         finally
         {
             process.StandardInput.Close();
-            if (!process.HasExited)
+            if (!process.WaitForExit(5_000) && !process.HasExited)
             {
                 try
                 {
                     process.Kill(entireProcessTree: true);
+                    process.WaitForExit(5_000);
                 }
                 catch (InvalidOperationException)
                 {
@@ -3085,12 +3169,12 @@ public sealed class AgentHostTests
         {
             Name = "Vibe Snake Style Mode & Feasibility Test",
             Command = "dotnet",
-            Arguments = [typeof(Program).Assembly.Location],
+            Arguments = [ResolveHostAssemblyForChildProcess()],
             EnvironmentVariables = new Dictionary<string, string?>
             {
                 [AgentHostDataPaths.UserDataRootEnvironmentVariable] = temporary.Path,
             },
-            ShutdownTimeout = TimeSpan.FromSeconds(2),
+            ShutdownTimeout = TimeSpan.FromSeconds(5),
         });
 
         await using var client = await McpClient.CreateAsync(
