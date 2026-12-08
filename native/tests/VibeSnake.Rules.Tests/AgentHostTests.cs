@@ -1652,14 +1652,18 @@ public sealed class AgentHostTests
             AgentStyleContractCatalog.All.Count,
             styles.RootElement.GetProperty("styles").GetArrayLength());
         Assert.Equal(
-            "vibesnake-agent-style-catalog-v3",
+            "vibesnake-agent-style-catalog-v4",
             styles.RootElement.GetProperty("contract").GetString());
         Assert.Equal(
-            AgentStyleProgressV3.Contract,
+            AgentStyleProgressV4.Contract,
             styles.RootElement.GetProperty("progress_schema").GetString());
         Assert.Equal(
             AgentStyleOutcomeV3.Contract,
             styles.RootElement.GetProperty("outcome_schema").GetString());
+        Assert.Contains(
+            "unreachable_under_step_cap",
+            styles.RootElement.GetProperty("semantics").GetProperty("feasibility").GetString()!,
+            StringComparison.Ordinal);
         var publishedStyles = styles.RootElement.GetProperty("styles").EnumerateArray().ToArray();
         Assert.Equal(
             AgentStyleContractCatalog.All.Select(value => value.Id),
@@ -2134,7 +2138,7 @@ public sealed class AgentHostTests
         Assert.NotNull(host.Services);
         Assert.NotNull(defaultHost.Services);
         Assert.Equal("vibesnake-agent-host", Program.HostName);
-        Assert.Equal("0.18.4", Program.HostVersion);
+        Assert.Equal("0.18.5", Program.HostVersion);
         Assert.Throws<ArgumentNullException>(() =>
             Program.CreateHostApplicationBuilder(null!, temporary.Path));
     }
@@ -3011,6 +3015,164 @@ public sealed class AgentHostTests
             "ModelContextProtocol.UnsupportedProtocolVersionException",
             exception.GetType().FullName);
         Assert.Contains("protocol", exception.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Stdio_host_legacy_initialize_rejection_echoes_requested_version_and_names_discover()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var temporary = new AgentHostTemporaryDirectory();
+        var startInfo = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "dotnet",
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add(typeof(Program).Assembly.Location);
+        startInfo.Environment[AgentHostDataPaths.UserDataRootEnvironmentVariable] = temporary.Path;
+
+        using var process = System.Diagnostics.Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Failed to start AgentHost process.");
+        try
+        {
+            await process.StandardInput.WriteLineAsync(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}}}");
+            await process.StandardInput.FlushAsync(timeout.Token);
+
+            var responseLine = await process.StandardOutput.ReadLineAsync(timeout.Token);
+            Assert.NotNull(responseLine);
+            using var document = JsonDocument.Parse(responseLine);
+            var error = document.RootElement.GetProperty("error");
+            Assert.Equal(
+                LegacyInitializeRejectionFilter.UnsupportedProtocolVersionErrorCode,
+                error.GetProperty("code").GetInt32());
+            var message = error.GetProperty("message").GetString() ?? string.Empty;
+            Assert.Contains("2025-11-25", message, StringComparison.Ordinal);
+            Assert.Contains("server/discover", message, StringComparison.Ordinal);
+            var data = error.GetProperty("data");
+            Assert.Equal("2025-11-25", data.GetProperty("requested").GetString());
+            var supported = data.GetProperty("supported")
+                .EnumerateArray()
+                .Select(entry => entry.GetString()!)
+                .ToArray();
+            Assert.Equal([Program.McpProtocolVersion], supported);
+        }
+        finally
+        {
+            process.StandardInput.Close();
+            if (!process.HasExited)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Stdio_host_style_mode_mismatch_names_supported_modes_and_reports_feasibility_under_step_cap()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temporary = new AgentHostTemporaryDirectory();
+        var transport = new StdioClientTransport(new StdioClientTransportOptions
+        {
+            Name = "Vibe Snake Style Mode & Feasibility Test",
+            Command = "dotnet",
+            Arguments = [typeof(Program).Assembly.Location],
+            EnvironmentVariables = new Dictionary<string, string?>
+            {
+                [AgentHostDataPaths.UserDataRootEnvironmentVariable] = temporary.Path,
+            },
+            ShutdownTimeout = TimeSpan.FromSeconds(2),
+        });
+
+        await using var client = await McpClient.CreateAsync(
+            transport,
+            new McpClientOptions
+            {
+                ProtocolVersion = Program.McpProtocolVersion,
+                InitializationTimeout = TimeSpan.FromSeconds(10),
+                DiscoverProbeTimeout = TimeSpan.FromSeconds(10),
+                ClientInfo = new Implementation
+                {
+                    Name = "vibesnake-style-mode-test",
+                    Version = "1.0.0",
+                },
+            },
+            cancellationToken: timeout.Token);
+
+        var mismatch = await client.CallToolAsync(
+            "start_match",
+            new Dictionary<string, object?>
+            {
+                ["modeId"] = "classic",
+                ["seedVisibility"] = "open",
+                ["styleContractId"] = "crownchaser",
+            },
+            cancellationToken: timeout.Token);
+        var mismatchText = Assert.Single(mismatch.Content.OfType<TextContentBlock>()).Text;
+        Assert.True(mismatch.IsError);
+        Assert.Contains("vibe", mismatchText, StringComparison.Ordinal);
+        Assert.Contains("vibesnake://agent/styles", mismatchText, StringComparison.Ordinal);
+        Assert.Contains("\"classic\"", mismatchText, StringComparison.Ordinal);
+        Assert.Contains("No match was started.", mismatchText, StringComparison.Ordinal);
+        Assert.DoesNotContain("An error occurred invoking", mismatchText, StringComparison.Ordinal);
+        Assert.DoesNotContain("(Parameter", mismatchText, StringComparison.Ordinal);
+
+        var unreachable = await client.CallToolAsync(
+            "start_match",
+            new Dictionary<string, object?>
+            {
+                ["modeId"] = "classic",
+                ["seedVisibility"] = "open",
+                ["gameplaySeed"] = "42",
+                ["maximumSteps"] = 10,
+                ["styleContractId"] = "stillwater",
+            },
+            cancellationToken: timeout.Token);
+        Assert.False(unreachable.IsError == true);
+        var unreachableStructured = Assert.IsType<JsonElement>(unreachable.StructuredContent);
+        var unreachableStyle = unreachableStructured
+            .GetProperty("observation")
+            .GetProperty("style_contract");
+        Assert.Equal(
+            AgentStyleProgressV4.Contract,
+            unreachableStyle.GetProperty("schema").GetString());
+        var unreachableCriteria = unreachableStyle.GetProperty("criteria").EnumerateArray().ToArray();
+        Assert.Equal("survival_steps", unreachableCriteria[0].GetProperty("criterion_id").GetString());
+        Assert.Equal(
+            "unreachable_under_step_cap",
+            unreachableCriteria[0].GetProperty("feasibility").GetString());
+        Assert.Equal("open", unreachableCriteria[1].GetProperty("feasibility").GetString());
+
+        var reachable = await client.CallToolAsync(
+            "start_match",
+            new Dictionary<string, object?>
+            {
+                ["modeId"] = "classic",
+                ["seedVisibility"] = "open",
+                ["gameplaySeed"] = "42",
+                ["maximumSteps"] = 200,
+                ["styleContractId"] = "stillwater",
+            },
+            cancellationToken: timeout.Token);
+        Assert.False(reachable.IsError == true);
+        var reachableStructured = Assert.IsType<JsonElement>(reachable.StructuredContent);
+        var reachableCriteria = reachableStructured
+            .GetProperty("observation")
+            .GetProperty("style_contract")
+            .GetProperty("criteria")
+            .EnumerateArray()
+            .ToArray();
+        Assert.Equal("open", reachableCriteria[0].GetProperty("feasibility").GetString());
+        Assert.Equal("open", reachableCriteria[1].GetProperty("feasibility").GetString());
     }
 
     [Fact]

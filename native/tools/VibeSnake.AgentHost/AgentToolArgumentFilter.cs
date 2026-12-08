@@ -133,7 +133,49 @@ internal static class AgentToolArgumentFilter
         return next => async (context, cancellationToken) =>
         {
             var error = Validate(context.Params, retainedHandle);
-            return error ?? await next(context, cancellationToken).ConfigureAwait(false);
+            if (error is not null)
+            {
+                return error;
+            }
+
+            if (TryValidateStyleMode(context.Params) is { } styleModeError)
+            {
+                return styleModeError;
+            }
+
+            return await next(context, cancellationToken).ConfigureAwait(false);
+        };
+    }
+
+    internal static CallToolResult? TryValidateStyleMode(CallToolRequestParams request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!string.Equals(request.Name, "start_match", StringComparison.Ordinal)
+            || request.Arguments is null
+            || !request.Arguments.TryGetValue("modeId", out var modeValue)
+            || modeValue.ValueKind != JsonValueKind.String
+            || !request.Arguments.TryGetValue("styleContractId", out var styleValue)
+            || styleValue.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var modeId = modeValue.GetString();
+        var styleContractId = styleValue.GetString();
+        if (string.IsNullOrWhiteSpace(modeId)
+            || string.IsNullOrWhiteSpace(styleContractId)
+            || !AgentStyleContractCatalog.TryFormatModeMismatchMessage(
+                styleContractId,
+                modeId,
+                out var message))
+        {
+            return null;
+        }
+
+        return new CallToolResult
+        {
+            IsError = true,
+            Content = [new TextContentBlock { Text = message }],
         };
     }
 

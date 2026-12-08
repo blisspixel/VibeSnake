@@ -91,12 +91,13 @@ internal readonly record struct AgentStyleEvidenceFacts(
 
 internal readonly record struct AgentStyleReplayEvidence(
     AgentStyleEvidenceFacts Facts,
-    AgentStyleProgressV3 Progress);
+    AgentStyleProgressV4 Progress);
 
 internal sealed class AgentStyleEvidenceTracker
 {
     private readonly AgentStyleContractDefinitionV2 _definition;
     private readonly RunConfig _config;
+    private readonly int _maximumSteps;
     private readonly HashSet<PowerKind> _activatedPowerKinds = [];
     private int _lastTick;
     private string _lastStateHash;
@@ -118,10 +119,12 @@ internal sealed class AgentStyleEvidenceTracker
         string styleContractId,
         string modeId,
         RunConfig config,
-        RunSnapshot initialSnapshot)
+        RunSnapshot initialSnapshot,
+        int maximumSteps = AgentMatchOptions.DefaultMaximumSteps)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(initialSnapshot);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumSteps);
         AgentStyleContractCatalog.ValidateMode(styleContractId, modeId);
         if (!string.Equals(config.ModeId, modeId, StringComparison.Ordinal))
         {
@@ -143,6 +146,7 @@ internal sealed class AgentStyleEvidenceTracker
 
         _definition = AgentStyleContractCatalog.Get(styleContractId);
         _config = config;
+        _maximumSteps = maximumSteps;
         _lastTick = initialSnapshot.Tick;
         _lastStateHash = initialSnapshot.StateHash;
     }
@@ -279,18 +283,18 @@ internal sealed class AgentStyleEvidenceTracker
         _lastStateHash = after.StateHash;
     }
 
-    public AgentStyleProgressV3 Snapshot()
+    public AgentStyleProgressV4 Snapshot()
     {
         var criteria = BuildCriteria();
-        var progress = new AgentStyleProgressV3(
-            AgentStyleProgressV3.Contract,
+        var progress = new AgentStyleProgressV4(
+            AgentStyleProgressV4.Contract,
             _definition.Id,
             _definition.DisplayName,
             _definition.EvaluationPolicyId,
             criteria,
             criteria.Count(value => value.ThresholdReached),
             criteria.All(value => value.ThresholdReached));
-        return AgentStyleContractCatalog.IsValidProgress(progress)
+        return AgentStyleContractCatalog.IsValidProgress(progress, _maximumSteps)
             ? progress
             : throw new InvalidOperationException(
                 "Style progress contradicted its closed catalog definition.");
@@ -321,7 +325,7 @@ internal sealed class AgentStyleEvidenceTracker
             replayPayloadHash);
     }
 
-    private ReadOnlyCollection<AgentStyleCriterionProgressV3> BuildCriteria()
+    private ReadOnlyCollection<AgentStyleCriterionProgressV4> BuildCriteria()
     {
         var definitions = _definition.Criteria;
         if (definitions.Count != 2)
@@ -330,7 +334,7 @@ internal sealed class AgentStyleEvidenceTracker
                 "A style contract must contain exactly two ordered criteria.");
         }
 
-        AgentStyleCriterionProgressV3[] criteria = _definition.Id switch
+        AgentStyleCriterionProgressV4[] criteria = _definition.Id switch
         {
             AgentStyleContractCatalog.StillwaterId =>
             [
@@ -370,12 +374,12 @@ internal sealed class AgentStyleEvidenceTracker
         return Array.AsReadOnly(criteria);
     }
 
-    private static AgentStyleCriterionProgressV3 Count(
+    private AgentStyleCriterionProgressV4 Count(
         AgentStyleCriterionDefinitionV2 definition,
         int current) =>
         Progress(definition, current, numerator: null, denominator: null);
 
-    private static AgentStyleCriterionProgressV3 Rate(
+    private AgentStyleCriterionProgressV4 Rate(
         AgentStyleCriterionDefinitionV2 definition,
         long numerator,
         long denominator) =>
@@ -385,7 +389,7 @@ internal sealed class AgentStyleEvidenceTracker
             numerator,
             denominator);
 
-    private static AgentStyleCriterionProgressV3 Progress(
+    private AgentStyleCriterionProgressV4 Progress(
         AgentStyleCriterionDefinitionV2 definition,
         int current,
         long? numerator,
@@ -401,7 +405,7 @@ internal sealed class AgentStyleEvidenceTracker
                 "Style criterion progress did not match its closed definition.");
         }
 
-        return new AgentStyleCriterionProgressV3(
+        return new AgentStyleCriterionProgressV4(
             definition.Id,
             definition.DisplayName,
             definition.Comparator,
@@ -410,7 +414,8 @@ internal sealed class AgentStyleEvidenceTracker
             definition.Target,
             numerator,
             denominator,
-            current >= definition.Target);
+            current >= definition.Target,
+            AgentStyleContractCatalog.ExpectedFeasibility(definition, _maximumSteps));
     }
 
     private static int BodyNeighborCount(RunSnapshot snapshot)
@@ -461,7 +466,8 @@ internal static class AgentStyleEvidenceReplayEvaluator
     public static AgentStyleReplayEvidence Evaluate(
         string styleContractId,
         string modeId,
-        RunReplay replay)
+        RunReplay replay,
+        int maximumSteps = AgentMatchOptions.DefaultMaximumSteps)
     {
         ArgumentNullException.ThrowIfNull(replay);
         var playback = new RunReplayPlayback(replay);
@@ -469,7 +475,8 @@ internal static class AgentStyleEvidenceReplayEvaluator
             styleContractId,
             modeId,
             playback.Configuration,
-            playback.CurrentSnapshot);
+            playback.CurrentSnapshot,
+            maximumSteps);
         while (!playback.IsComplete)
         {
             var before = playback.CurrentSnapshot;
@@ -485,12 +492,13 @@ internal static class AgentStyleEvidenceReplayEvaluator
         return new AgentStyleReplayEvidence(tracker.Facts, tracker.Snapshot());
     }
 
-    public static AgentStyleProgressV3 EvaluateProgress(
+    public static AgentStyleProgressV4 EvaluateProgress(
         string styleContractId,
         string modeId,
-        RunReplay replay)
+        RunReplay replay,
+        int maximumSteps = AgentMatchOptions.DefaultMaximumSteps)
     {
-        return Evaluate(styleContractId, modeId, replay).Progress;
+        return Evaluate(styleContractId, modeId, replay, maximumSteps).Progress;
     }
 
     public static AgentStyleOutcomeV3 EvaluateOutcome(
@@ -503,7 +511,7 @@ internal static class AgentStyleEvidenceReplayEvaluator
     }
 
     public static AgentStyleOutcomeV3 CreateOutcome(
-        AgentStyleProgressV3 progress,
+        AgentStyleProgressV4 progress,
         string replayPayloadHash)
     {
         ArgumentNullException.ThrowIfNull(progress);
@@ -523,7 +531,7 @@ internal static class AgentStyleEvidenceReplayEvaluator
             progress.ContractId,
             progress.DisplayName,
             progress.EvaluationPolicyId,
-            progress.Criteria,
+            Array.AsReadOnly(progress.Criteria.Select(criterion => criterion.ToOutcomeCriterion()).ToArray()),
             progress.ThresholdsReached,
             progress.AllThresholdsReached,
             replayPayloadHash);
@@ -534,8 +542,8 @@ internal static class AgentStyleEvidenceReplayEvaluator
     }
 
     public static bool Equivalent(
-        AgentStyleProgressV3 expected,
-        AgentStyleProgressV3 actual)
+        AgentStyleProgressV4 expected,
+        AgentStyleProgressV4 actual)
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(actual);

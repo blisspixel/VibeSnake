@@ -422,8 +422,8 @@ public sealed class AgentStyleEvidenceTests
             after.DeathCause,
             after.StateHash);
 
-    private static AgentStyleCriterionProgressV3 AssertCriterion(
-        AgentStyleProgressV3 progress,
+    private static AgentStyleCriterionProgressV4 AssertCriterion(
+        AgentStyleProgressV4 progress,
         string criterionId,
         int expectedCurrent,
         bool expectedSatisfied)

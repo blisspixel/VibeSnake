@@ -178,7 +178,9 @@ public sealed class AgentMatchSessionTests
 
         var result = session.Finish();
         Assert.Single(result.VerifiedReplay.Steps);
-        Assert.Equal(accepted.Observation.StyleContract!.Criteria, result.StyleOutcome!.Criteria);
+        Assert.Equal(
+            accepted.Observation.StyleContract!.Criteria.Select(c => c.ToOutcomeCriterion()),
+            result.StyleOutcome!.Criteria);
         Assert.Equal(result.ReplayPayloadHash, result.StyleOutcome.ReplayPayloadHash);
     }
 
@@ -755,7 +757,7 @@ public sealed class AgentMatchSessionTests
         Assert.Equal(AgentMatchLifecycle.FailedClosed, response.Observation.Lifecycle);
         Assert.Equal(1, response.Observation.Tick);
         Assert.Equal(1, response.Observation.EpisodeMetrics.SurvivalSteps);
-        var progress = Assert.IsType<AgentStyleProgressV3>(response.Observation.StyleContract);
+        var progress = Assert.IsType<AgentStyleProgressV4>(response.Observation.StyleContract);
         Assert.Equal(1, progress.Criteria[0].Current);
         Assert.Equal(1, progress.Criteria[1].Denominator);
         Assert.Null(session.GetResult());

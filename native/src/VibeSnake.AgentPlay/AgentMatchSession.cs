@@ -57,7 +57,8 @@ public sealed class AgentMatchSession
                 options.StyleContractId,
                 options.ModeId,
                 _config,
-                _run.GetSnapshot());
+                _run.GetSnapshot(),
+                options.MaximumSteps);
         _lessonEvidence = options.LessonId is null
             ? null
             : new AgentLessonEvidenceTracker(options.LessonId, _config);
@@ -746,7 +747,8 @@ public sealed class AgentMatchSession
                 var replayStyleEvidence = AgentStyleEvidenceReplayEvaluator.Evaluate(
                     styleContractId,
                     _options.ModeId,
-                    agent.Replay);
+                    agent.Replay,
+                    _options.MaximumSteps);
                 if (_styleEvidence.Facts != replayStyleEvidence.Facts
                     || !AgentStyleEvidenceReplayEvaluator.Equivalent(
                     _styleEvidence.Snapshot(),

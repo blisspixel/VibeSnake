@@ -343,12 +343,13 @@ public sealed class AgentResources
     public static string GetStyles() => JsonSerializer.Serialize(
         new
         {
-            contract = "vibesnake-agent-style-catalog-v3",
-            progress_schema = AgentStyleProgressV3.Contract,
+            contract = "vibesnake-agent-style-catalog-v4",
+            progress_schema = AgentStyleProgressV4.Contract,
             outcome_schema = AgentStyleOutcomeV3.Contract,
             semantics = new
             {
                 live = "Observation values are rules-advanced-step facts and may rise or fall. They are not replay-verified outcomes.",
+                feasibility = "Each live criterion carries a closed feasibility value: open or unreachable_under_step_cap. Any at_least count criterion whose target exceeds the match maximum_steps reports unreachable_under_step_cap from tick 0; rate criteria and reachable count criteria report open.",
                 terminal = "A successfully finalized styled result contains a style outcome reconstructed from the verified replay and bound to its payload hash.",
                 interpretation = "ThresholdReached, ThresholdsReached, and AllThresholdsReached report measurement threshold crossings only. They are not pass/fail grades for the match and do not prove intent, planning, mastery, personality, or spectator appeal.",
             },

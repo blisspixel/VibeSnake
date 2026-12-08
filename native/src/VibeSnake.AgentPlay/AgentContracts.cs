@@ -126,13 +126,7 @@ public sealed record AgentMatchOptions
 
         if (styleContractId is not null)
         {
-            var style = AgentStyleContractCatalog.Get(styleContractId);
-            if (!style.SupportedModeIds.Contains(modeId, StringComparer.Ordinal))
-            {
-                throw new ArgumentException(
-                    $"Style contract {styleContractId} does not support mode {modeId}.",
-                    nameof(styleContractId));
-            }
+            AgentStyleContractCatalog.ValidateMode(styleContractId, modeId);
         }
 
         if (rivalPersonalityId is not null)
@@ -421,7 +415,7 @@ public sealed record AgentObservationV5(
     AgentMatchLifecycle Lifecycle,
     bool IsActionAwaited,
     AgentEpisodeMetricsV1 EpisodeMetrics,
-    AgentStyleProgressV3? StyleContract,
+    AgentStyleProgressV4? StyleContract,
     AgentLessonProgressV3? LessonProgress,
     AgentRivalObservationV1? Rival)
 {
