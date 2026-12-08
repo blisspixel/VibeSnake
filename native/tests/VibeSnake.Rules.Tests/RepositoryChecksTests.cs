@@ -106,7 +106,7 @@ public sealed class RepositoryChecksTests
 
             Assert.True(result.Passed, string.Join(Environment.NewLine, result.Failures));
             Assert.Equal(
-                "Product versions aligned: product=0.3.0-alpha.1 package=0.3.0a1",
+                "Product versions aligned: product=0.3.0-alpha.1",
                 result.SuccessMessage);
         });
     }
@@ -118,8 +118,8 @@ public sealed class RepositoryChecksTests
         {
             WriteVersionFixture(root);
             File.AppendAllText(
-                Path.Combine(root, "pyproject.toml"),
-                "version = \"0.3.0a1\"\n",
+                Path.Combine(root, "game", "scripts", "ProductIdentity.cs"),
+                "public const string AppVersion = \"0.3.0-alpha.1\";\n",
                 new UTF8Encoding(false));
 
             var duplicate = ProductVersionCheck.Inspect(root);
@@ -176,15 +176,20 @@ public sealed class RepositoryChecksTests
         WithTemporaryDirectory(root =>
         {
             WriteVersionFixture(root);
-            File.Delete(Path.Combine(root, "src", "vibesnake", "__init__.py"));
-            File.WriteAllBytes(Path.Combine(root, "pyproject.toml"), [0xff]);
+            File.WriteAllBytes(Path.Combine(root, "game", "scripts", "ProductIdentity.cs"), [0xff]);
 
             var result = ProductVersionCheck.Inspect(root);
 
             Assert.False(result.Passed);
-            Assert.Contains("Could not read pyproject.toml as UTF-8 text.", result.Failures);
-            Assert.Contains(result.Failures, failure => failure.StartsWith(
-                "Could not read src",
+            Assert.Contains(result.Failures, failure => failure.Contains(
+                "ProductIdentity.cs as UTF-8 text.",
+                StringComparison.Ordinal));
+
+            File.Delete(Path.Combine(root, "game", "scripts", "ProductIdentity.cs"));
+            var missing = ProductVersionCheck.Inspect(root);
+            Assert.False(missing.Passed);
+            Assert.Contains(missing.Failures, failure => failure.StartsWith(
+                "Could not read game",
                 StringComparison.Ordinal));
         });
     }
@@ -969,284 +974,8 @@ public sealed class RepositoryChecksTests
     }
 
     [Fact]
-    public void Dependency_lock_digest_is_path_content_order_sensitive_and_contained()
+    public void Bounded_process_runner_captures_output_exit_and_timeout()
     {
-        WithTemporaryDirectory(root =>
-        {
-            WriteFile(root, "requirements.txt", "runtime>=1\n");
-            WriteFile(root, "requirements-dev.txt", "-r requirements.txt\ntest>=2\n");
-            List<string> inputs = ["requirements.txt", "requirements-dev.txt"];
-
-            var original = DependencyLockCheck.ComputeInputDigest(root, inputs);
-            WriteFile(root, "requirements-dev.txt", "-r requirements.txt\ntest>=3\n");
-
-            Assert.NotEqual(original, DependencyLockCheck.ComputeInputDigest(root, inputs));
-            Assert.NotEqual(
-                original,
-                DependencyLockCheck.ComputeInputDigest(root, inputs.AsEnumerable().Reverse().ToArray()));
-            Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.ComputeInputDigest(root, ["../outside.txt"]));
-            Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.ComputeInputDigest(root, ["missing.txt"]));
-            Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.ComputeInputDigest(root, [Path.GetFullPath("absolute.txt")]));
-        });
-    }
-
-    [Fact]
-    public void Dependency_lock_validation_requires_current_lf_pinned_hashed_content()
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockInputs(root);
-            var valid = RenderDependencyLock(root, "ci");
-
-            Assert.Equal(2, DependencyLockCheck.ValidateLockText(valid, root));
-
-            var failures = new (string Source, string Message)[]
-            {
-                (valid.TrimEnd('\n'), "end with a newline"),
-                (valid.Replace("\n", "\r\n", StringComparison.Ordinal), "LF line endings"),
-                (valid.Replace("# Generator: RepositoryChecks", "# Generator: unknown", StringComparison.Ordinal), "generator header"),
-                (Regex.Replace(valid, "# Inputs-SHA256: [a-f0-9]{64}", "# Inputs-SHA256: " + new string('0', 64)), "stale"),
-                (valid.Replace("runtime==1.2.3", "runtime>=1.2.3", StringComparison.Ordinal), "exactly pinned"),
-                (valid.Replace("    --hash=sha256:" + new string('a', 64) + "\n", string.Empty, StringComparison.Ordinal), "no SHA-256 hash"),
-                (valid.Replace(new string('a', 64), new string('A', 64), StringComparison.Ordinal), "no SHA-256 hash"),
-            };
-            foreach (var (source, message) in failures)
-            {
-                var exception = Assert.Throws<InvalidDataException>(
-                    () => DependencyLockCheck.ValidateLockText(source, root));
-                Assert.Contains(message, exception.Message, StringComparison.Ordinal);
-            }
-
-            var headerOnly = valid[..valid.IndexOf("runtime==", StringComparison.Ordinal)];
-            var empty = Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.ValidateLockText(headerOnly, root));
-            Assert.Contains("no requirements", empty.Message, StringComparison.Ordinal);
-            Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.ValidateLockText(valid, root, "unknown"));
-        });
-    }
-
-    [Fact]
-    public void Dependency_lock_rendering_removes_uv_header_and_normalizes_crlf()
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockInputs(root);
-            var digest = DependencyLockCheck.ComputeInputDigest(
-                root,
-                ["pyproject.toml", "requirements.txt", "requirements-dev.txt"]);
-            var raw = "# uv header\r\n\r\nruntime==1.2.3 \\\r\n"
-                + $"    --hash=sha256:{new string('a', 64)}\r\n";
-
-            var rendered = DependencyLockCheck.RenderGeneratedLock(raw, digest, "ci");
-
-            Assert.DoesNotContain("uv header", rendered, StringComparison.Ordinal);
-            Assert.DoesNotContain('\r', rendered);
-            Assert.StartsWith("# Generator: RepositoryChecks\n", rendered, StringComparison.Ordinal);
-            Assert.Equal(1, DependencyLockCheck.ValidateLockText(rendered, root));
-
-            Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.RenderGeneratedLock("# comments only\n", digest, "ci"));
-            Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.RenderGeneratedLock("package==1\rbroken\n", digest, "ci"));
-        });
-    }
-
-    [Fact]
-    public void Dependency_lock_inspection_reports_profiles_independently_and_strict_utf8()
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockFixture(root);
-
-            var valid = DependencyLockCheck.Inspect(root);
-
-            Assert.True(valid.Passed, string.Join(Environment.NewLine, valid.Failures));
-            Assert.Equal(
-                "Python dependency locks verified: ci packages=2, runtime packages=2",
-                valid.SuccessMessage);
-
-            File.WriteAllBytes(Path.Combine(root, "requirements-ci.lock"), [0xff]);
-            File.Delete(Path.Combine(root, "requirements-runtime.lock"));
-            var invalid = DependencyLockCheck.Inspect(root);
-            Assert.False(invalid.Passed);
-            Assert.Equal(2, invalid.Failures.Count);
-            Assert.StartsWith("ci: dependency lock is unreadable", invalid.Failures[0], StringComparison.Ordinal);
-            Assert.StartsWith("runtime: dependency lock is unreadable", invalid.Failures[1], StringComparison.Ordinal);
-        });
-    }
-
-    [Fact]
-    public void Dependency_lock_generation_uses_exact_contract_and_atomic_replacement()
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockInputs(root);
-            WriteFile(root, "requirements-ci.lock", "old\n");
-            var resolver = new FakeDependencyResolverProcess();
-
-            var count = DependencyLockCheck.WriteProfile(root, "ci", resolver);
-
-            Assert.Equal(2, count);
-            Assert.Equal(2, resolver.Calls.Count);
-            Assert.Equal(["--version"], resolver.Calls[0].Arguments);
-            Assert.Equal(TimeSpan.FromSeconds(10), resolver.Calls[0].Timeout);
-            Assert.Equal(
-                [
-                    "pip",
-                    "compile",
-                    "requirements-dev.txt",
-                    "--universal",
-                    "--python-version",
-                    "3.11",
-                    "--generate-hashes",
-                    "--output-file",
-                ],
-                resolver.Calls[1].Arguments[..^1]);
-            Assert.Equal(TimeSpan.FromSeconds(180), resolver.Calls[1].Timeout);
-            Assert.Equal(
-                2,
-                DependencyLockCheck.CheckProfile(root, "ci"));
-            Assert.Empty(Directory.EnumerateFiles(root, ".requirements-ci.lock.*.tmp"));
-        });
-    }
-
-    [Theory]
-    [InlineData("wrong", 0, false, "uv 0.12.5\n", "is required")]
-    [InlineData("missing", 0, false, "", "no version reported")]
-    [InlineData("exit", 2, false, "uv 0.11.33\n", "unable to verify")]
-    [InlineData("timeout", 0, true, "uv 0.11.33\n", "timed out after 10 seconds")]
-    public void Dependency_lock_generation_rejects_unqualified_resolver_versions(
-        string standardError,
-        int exitCode,
-        bool timedOut,
-        string standardOutput,
-        string expectedMessage)
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockInputs(root);
-            var resolver = new FakeDependencyResolverProcess
-            {
-                Results =
-                {
-                    new ResolverProcessResult(exitCode, standardOutput, standardError, timedOut),
-                },
-            };
-
-            var exception = Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.WriteProfile(root, "ci", resolver));
-
-            Assert.Contains(expectedMessage, exception.Message, StringComparison.Ordinal);
-        });
-    }
-
-    [Theory]
-    [InlineData("warning: unstable", 0, false, "emitted a warning")]
-    [InlineData("resolution failed", 2, false, "resolution failed")]
-    [InlineData("", 0, true, "timed out after 180 seconds")]
-    public void Dependency_lock_generation_rejects_resolution_failures(
-        string standardError,
-        int exitCode,
-        bool timedOut,
-        string expectedMessage)
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockInputs(root);
-            var resolver = new FakeDependencyResolverProcess
-            {
-                Results =
-                {
-                    new ResolverProcessResult(0, "uv 0.11.33\n", string.Empty),
-                    new ResolverProcessResult(exitCode, string.Empty, standardError, timedOut),
-                },
-            };
-
-            var exception = Assert.Throws<InvalidDataException>(
-                () => DependencyLockCheck.WriteProfile(root, "runtime", resolver));
-
-            Assert.Contains(expectedMessage, exception.Message, StringComparison.Ordinal);
-        });
-    }
-
-    [Fact]
-    public void Dependency_lock_generation_reports_resolver_and_output_failures()
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockInputs(root);
-            var missing = new FakeDependencyResolverProcess
-            {
-                ResolveException = new FileNotFoundException("resolver absent"),
-            };
-            Assert.Contains(
-                "resolver absent",
-                Assert.Throws<InvalidDataException>(
-                    () => DependencyLockCheck.WriteProfile(root, "ci", missing)).Message,
-                StringComparison.Ordinal);
-
-            var launchFailure = new FakeDependencyResolverProcess
-            {
-                RunException = new IOException("launch failed"),
-            };
-            Assert.Contains(
-                "unable to verify uv version",
-                Assert.Throws<InvalidDataException>(
-                    () => DependencyLockCheck.WriteProfile(root, "ci", launchFailure)).Message,
-                StringComparison.Ordinal);
-
-            var empty = new FakeDependencyResolverProcess { RawLock = "# comments only\n" };
-            Assert.Contains(
-                "empty dependency lock",
-                Assert.Throws<InvalidDataException>(
-                    () => DependencyLockCheck.WriteProfile(root, "ci", empty)).Message,
-                StringComparison.Ordinal);
-
-            var invalidUtf8 = new FakeDependencyResolverProcess { WriteInvalidUtf8 = true };
-            Assert.Contains(
-                "generated dependency lock is unreadable",
-                Assert.Throws<InvalidDataException>(
-                    () => DependencyLockCheck.WriteProfile(root, "ci", invalidUtf8)).Message,
-                StringComparison.Ordinal);
-        });
-    }
-
-    [Fact]
-    public void System_dependency_resolver_prefers_checkout_then_path_and_fails_closed()
-    {
-        WithTemporaryDirectory(root =>
-        {
-            var localRelative = OperatingSystem.IsWindows()
-                ? ".venv/Scripts/uv.exe"
-                : ".venv/bin/uv";
-            WriteFile(root, localRelative, string.Empty);
-            var resolver = new SystemDependencyResolverProcess(string.Empty);
-
-            Assert.Equal(
-                Path.GetFullPath(Path.Combine(root, localRelative)),
-                resolver.ResolveExecutable(root));
-
-            File.Delete(Path.Combine(root, localRelative));
-            var pathRoot = Path.Combine(root, "path");
-            var executableName = OperatingSystem.IsWindows() ? "uv.exe" : "uv";
-            WriteFile(root, "path/" + executableName, string.Empty);
-            resolver = new SystemDependencyResolverProcess(pathRoot);
-            Assert.Equal(
-                Path.Combine(pathRoot, executableName),
-                resolver.ResolveExecutable(root));
-            resolver = new SystemDependencyResolverProcess(string.Empty);
-            Assert.Throws<FileNotFoundException>(() => resolver.ResolveExecutable(root));
-        });
-    }
-
-    [Fact]
-    public void System_dependency_resolver_process_captures_output_exit_and_timeout()
-    {
-        var resolver = new SystemDependencyResolverProcess();
         string executable;
         string[] outputArguments;
         string[] timeoutArguments;
@@ -1265,12 +994,12 @@ public sealed class RepositoryChecksTests
             timeoutArguments = ["-c", "sleep 5"];
         }
 
-        var completed = resolver.Run(
+        var completed = BoundedProcessRunner.Run(
             executable,
             outputArguments,
             Directory.GetCurrentDirectory(),
             TimeSpan.FromSeconds(30));
-        var timedOut = resolver.Run(
+        var timedOut = BoundedProcessRunner.Run(
             executable,
             timeoutArguments,
             Directory.GetCurrentDirectory(),
@@ -1300,54 +1029,11 @@ public sealed class RepositoryChecksTests
             BoundedProcessRunner.TruncatedOutputMarker,
             overflow,
             StringComparison.Ordinal);
-        Assert.ThrowsAny<Exception>(() => resolver.Run(
+        Assert.ThrowsAny<Exception>(() => BoundedProcessRunner.Run(
             Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
             [],
             Directory.GetCurrentDirectory(),
             TimeSpan.FromSeconds(1)));
-    }
-
-    [Fact]
-    public void Dependency_lock_write_command_has_success_failure_and_usage_paths()
-    {
-        WithTemporaryDirectory(root =>
-        {
-            WriteDependencyLockInputs(root);
-            var output = new StringWriter();
-            var error = new StringWriter();
-
-            var success = RepositoryCheckCommand.Run(
-                ["lock-write", "ci", root],
-                output,
-                error,
-                new FakeDependencyResolverProcess());
-
-            Assert.Equal(0, success);
-            Assert.Equal(string.Empty, error.ToString());
-            Assert.Contains("packages=2", output.ToString(), StringComparison.Ordinal);
-
-            output = new StringWriter();
-            error = new StringWriter();
-            var failure = RepositoryCheckCommand.Run(
-                ["lock-write", "runtime", root],
-                output,
-                error,
-                new FakeDependencyResolverProcess { ResolveException = new IOException("unavailable") });
-            Assert.Equal(1, failure);
-            Assert.Equal(string.Empty, output.ToString());
-            Assert.Contains("generation failed", error.ToString(), StringComparison.OrdinalIgnoreCase);
-
-            output = new StringWriter();
-            error = new StringWriter();
-            Assert.Equal(
-                2,
-                RepositoryCheckCommand.Run(
-                    ["lock-write", "unknown", root],
-                    output,
-                    error,
-                    new FakeDependencyResolverProcess()));
-            Assert.Contains("lock-write <ci|runtime>", error.ToString(), StringComparison.Ordinal);
-        });
     }
 
     [Fact]
@@ -1420,7 +1106,6 @@ public sealed class RepositoryChecksTests
 
             WriteVersionFixture(root);
             WriteCandidateFreezeFixture(root);
-            WriteDependencyLockFixture(root);
             WriteAgentPluginFixture(root);
             WriteStationBadgeFixture(root);
             var allOutput = new StringWriter();
@@ -1450,7 +1135,7 @@ public sealed class RepositoryChecksTests
         Assert.Equal(2, invalidCode);
         Assert.Equal(string.Empty, invalidOutput.ToString());
         Assert.Contains(
-            "RepositoryChecks <achievement-candidates|all|badges|core-rules|docs|external-validation|freeze|interop|inventory|inventory-release|knowledge|last-stand|locks|logo|manual-matrix|materials|movement|phase-shift|rehearsal|remaining-powers|screenshots|shield|source|stable|version>",
+            "RepositoryChecks <achievement-candidates|all|badges|core-rules|docs|external-validation|freeze|interop|inventory|inventory-release|knowledge|last-stand|logo|manual-matrix|materials|movement|phase-shift|rehearsal|remaining-powers|screenshots|shield|source|stable|version>",
             invalidError.ToString());
         Assert.Contains(
             "RepositoryChecks host-package <package-root> [repository-root]",
@@ -1589,7 +1274,6 @@ public sealed class RepositoryChecksTests
             WriteStablePromotionFixture(root);
             WriteProductHandoffFixture(root);
             WriteCandidateFreezeFixture(root);
-            WriteDependencyLockFixture(root);
             WriteAgentPluginFixture(root);
             CopyApprovedLogo(root);
             WriteStationBadgeFixture(root);
@@ -1627,7 +1311,6 @@ public sealed class RepositoryChecksTests
             Assert.Contains("Documentation link check passed", output.ToString());
             Assert.Contains("Candidate freeze policy check passed", output.ToString());
             Assert.Contains("Content inventory verified", output.ToString());
-            Assert.Contains("Python dependency locks verified", output.ToString());
             Assert.Contains("Project logo check passed.", output.ToString());
             Assert.Contains(
                 "Release-material foundation qualified; exact candidate materials remain pending.",
@@ -1660,7 +1343,6 @@ public sealed class RepositoryChecksTests
     [InlineData("inventory")]
     [InlineData("inventory-release")]
     [InlineData("knowledge")]
-    [InlineData("locks")]
     [InlineData("logo")]
     [InlineData("manual-matrix")]
     [InlineData("external-validation")]
@@ -1686,7 +1368,6 @@ public sealed class RepositoryChecksTests
             WriteStablePromotionFixture(root);
             WriteProductHandoffFixture(root);
             WriteCandidateFreezeFixture(root);
-            WriteDependencyLockFixture(root);
             CopyApprovedLogo(root);
             WriteStationBadgeFixture(root);
             WriteContentInventoryFixture(root);
@@ -1712,7 +1393,6 @@ public sealed class RepositoryChecksTests
             ["unknown"],
             ["freeze-baseline", "revision"],
             ["inventory-write", ".", "extra"],
-            ["lock-write"],
             ["materials-write"],
             ["materials-candidate", "candidate.json", "revision"],
             ["rehearsal-write"],
@@ -2030,7 +1710,6 @@ public sealed class RepositoryChecksTests
         var docs = DocumentationCheck.Inspect(root);
         var freeze = CandidateFreezeCheck.Inspect(root);
         var inventory = ContentInventoryCheck.Inspect(root);
-        var locks = DependencyLockCheck.Inspect(root);
         var logo = ProjectLogoCheck.Inspect(root);
         var source = SourcePolicyCheck.Inspect(root);
         var badges = StationBadgeCheck.Inspect(root);
@@ -2041,9 +1720,6 @@ public sealed class RepositoryChecksTests
         Assert.True(docs.Passed, string.Join(Environment.NewLine, docs.Failures));
         Assert.True(freeze.Passed, string.Join(Environment.NewLine, freeze.Failures));
         Assert.True(inventory.Passed, string.Join(Environment.NewLine, inventory.Failures));
-        Assert.True(locks.Passed, string.Join(Environment.NewLine, locks.Failures));
-        Assert.Equal(52, DependencyLockCheck.CheckProfile(root, "ci"));
-        Assert.Equal(4, DependencyLockCheck.CheckProfile(root, "runtime"));
         Assert.True(logo.Passed, string.Join(Environment.NewLine, logo.Failures));
         Assert.True(source.Passed, string.Join(Environment.NewLine, source.Failures));
         Assert.True(badges.Passed, string.Join(Environment.NewLine, badges.Failures));
@@ -2178,45 +1854,10 @@ public sealed class RepositoryChecksTests
     private static void WriteVersionFixture(string root)
     {
         WriteFile(root, "VERSION", "0.3.0-alpha.1\n");
-        WriteFile(root, "pyproject.toml", "version = \"0.3.0a1\"\n");
         WriteFile(
             root,
             "game/scripts/ProductIdentity.cs",
             "public const string AppVersion = \"0.3.0-alpha.1\";\n");
-        WriteFile(root, "src/vibesnake/__init__.py", "__version__ = \"0.3.0a1\"\n");
-    }
-
-    private static void WriteDependencyLockInputs(string root)
-    {
-        if (!File.Exists(Path.Combine(root, "pyproject.toml")))
-        {
-            WriteFile(root, "pyproject.toml", "[project]\nname = \"fixture\"\n");
-        }
-
-        WriteFile(root, "requirements.txt", "runtime>=1\n");
-        WriteFile(root, "requirements-dev.txt", "-r requirements.txt\ntest>=2\n");
-        WriteFile(root, "requirements-runtime.txt", "-r requirements.txt\n");
-    }
-
-    private static string RenderDependencyLock(string root, string profile)
-    {
-        var inputs = profile == "ci"
-            ? new[] { "pyproject.toml", "requirements.txt", "requirements-dev.txt" }
-            : ["pyproject.toml", "requirements.txt", "requirements-runtime.txt"];
-        var digest = DependencyLockCheck.ComputeInputDigest(root, inputs);
-        var raw = "# uv generated header\n"
-            + "runtime==1.2.3 \\\n"
-            + $"    --hash=sha256:{new string('a', 64)}\n"
-            + "test==2.4.0 ; python_version >= '3.11' \\\n"
-            + $"    --hash=sha256:{new string('b', 64)}\n";
-        return DependencyLockCheck.RenderGeneratedLock(raw, digest, profile);
-    }
-
-    private static void WriteDependencyLockFixture(string root)
-    {
-        WriteDependencyLockInputs(root);
-        WriteFile(root, "requirements-ci.lock", RenderDependencyLock(root, "ci"));
-        WriteFile(root, "requirements-runtime.lock", RenderDependencyLock(root, "runtime"));
     }
 
     private static void WriteDocumentationFixture(string root)
@@ -2869,83 +2510,6 @@ public sealed class RepositoryChecksTests
         finally
         {
             Directory.Delete(root, true);
-        }
-    }
-
-    private sealed record ResolverCall(
-        string Executable,
-        string[] Arguments,
-        string WorkingDirectory,
-        TimeSpan Timeout);
-
-    private sealed class FakeDependencyResolverProcess : IDependencyResolverProcess
-    {
-        public List<ResolverCall> Calls { get; } = [];
-
-        public List<ResolverProcessResult> Results { get; } = [];
-
-        public Exception? ResolveException { get; init; }
-
-        public Exception? RunException { get; init; }
-
-        public bool WriteInvalidUtf8 { get; init; }
-
-        public string RawLock { get; init; } =
-            "# uv generated header\n"
-            + "runtime==1.2.3 \\\n"
-            + "    --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
-            + "test==2.4.0 \\\n"
-            + "    --hash=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n";
-
-        public string ResolveExecutable(string repositoryRoot)
-        {
-            if (ResolveException is not null)
-            {
-                throw ResolveException;
-            }
-
-            return Path.Combine(repositoryRoot, "fake-uv");
-        }
-
-        public ResolverProcessResult Run(
-            string executable,
-            IReadOnlyList<string> arguments,
-            string workingDirectory,
-            TimeSpan timeout)
-        {
-            if (RunException is not null)
-            {
-                throw RunException;
-            }
-
-            var copiedArguments = arguments.ToArray();
-            Calls.Add(new ResolverCall(executable, copiedArguments, workingDirectory, timeout));
-            if (copiedArguments.Length > 0 && copiedArguments[0] == "pip")
-            {
-                var outputIndex = Array.IndexOf(copiedArguments, "--output-file") + 1;
-                if (WriteInvalidUtf8)
-                {
-                    File.WriteAllBytes(copiedArguments[outputIndex], [0xff]);
-                }
-                else
-                {
-                    File.WriteAllText(
-                        copiedArguments[outputIndex],
-                        RawLock,
-                        new UTF8Encoding(false));
-                }
-            }
-
-            if (Results.Count > 0)
-            {
-                var result = Results[0];
-                Results.RemoveAt(0);
-                return result;
-            }
-
-            return copiedArguments.Length == 1 && copiedArguments[0] == "--version"
-                ? new ResolverProcessResult(0, "uv 0.11.33\n", string.Empty)
-                : new ResolverProcessResult(0, string.Empty, string.Empty);
         }
     }
 

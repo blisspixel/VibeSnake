@@ -7,12 +7,6 @@
 | [README.md](../../README.md) | Concise product entry point and document links |
 | [CONTRIBUTING.md](../../CONTRIBUTING.md) | Contribution workflow and definition of done |
 | [VERSION](../../VERSION) | Canonical product SemVer shared by native builds and release tags |
-| [pyproject.toml](../../pyproject.toml) | Python package metadata and PEP 440 version, `vibesnake` console command, build backend, pytest, coverage, and Ruff policy |
-| [requirements.txt](../../requirements.txt) | Runtime dependencies |
-| [requirements-dev.txt](../../requirements-dev.txt) | Human-edited development dependency constraints |
-| [requirements-ci.lock](../../requirements-ci.lock) | Universal Python 3.11 through 3.15 graph with exact versions and SHA-256 hashes |
-| [requirements-runtime.lock](../../requirements-runtime.lock) | Minimal hash-locked player graph for Python 3.11 through 3.15 |
-| [requirements-runtime.txt](../../requirements-runtime.txt) | Human-edited player and local build constraints used to generate the runtime lock |
 | [.pre-commit-config.yaml](../../.pre-commit-config.yaml) | Repository-owned local quality hooks with no mutable remote hook dependencies |
 | [global.json](../../global.json) | Stable .NET 10 SDK selection and local-tool lookup policy |
 | [Directory.Build.props](../../Directory.Build.props) | Shared C# warnings, nullability, language, and deterministic-build policy |
@@ -22,34 +16,6 @@
 | [config/content_inventory.json](../../config/content_inventory.json) | Generated deterministic file hashes, sizes, integrity results, and export eligibility |
 | [config/content_curation_v1.json](../../config/content_curation_v1.json) | Exact per-station pending, approved, and rejected content decisions bound to the inventory policy |
 | [docs/design/LOCALIZATION.md](../design/LOCALIZATION.md) | Stable shell-copy, pseudo-locale, glyph, layout, and translator handoff contract |
-
-## Frozen Python oracle
-
-```text
-src/vibesnake/
-|-- __main__.py             Process entry point
-|-- cli.py                  play, update, status, doctor, version commands
-|-- checkout.py             GitHub main checkout helpers for updates
-|-- update.py               Fast-forward reinstall from GitHub main
-|-- ai/player.py            Personality schema, loading, and decisions
-|-- audio/                  SFX and radio management
-|-- core/                   Game coordinator and core models
-|-- data/                   Config, settings, and data-path resolution
-|-- input/                  Keyboard, mouse, and gamepad routing
-|-- powerups/               Base class, manager, and nine types
-|-- qa/                     Simulation, invariants, reports, dependency lock, shared fixtures, and CLI
-|-- rendering/              HUD, menus, adaptive display, theme, backgrounds, and effects
-`-- utils/                  Logging setup
-```
-
-High-change files and their reason:
-
-- [core/game_state.py](../../src/vibesnake/core/game_state.py): composition root and main loop.
-- [rendering/menus.py](../../src/vibesnake/rendering/menus.py): all non-gameplay screens.
-- [core/snake.py](../../src/vibesnake/core/snake.py): movement plus cosmetic rendering.
-- [rendering/visual_effects.py](../../src/vibesnake/rendering/visual_effects.py): feedback and procedural environments.
-
-Read [ARCHITECTURE.md](ARCHITECTURE.md) before restructuring these files.
 
 ## Native product
 
@@ -110,7 +76,7 @@ Progression-specific native ownership:
 
 ```text
 scripts/
-|-- install_player.ps1/.sh      Legacy frozen-Python reference bootstrap
+|-- install_player.ps1/.sh      Native source player bootstrap
 |-- assert_godot_toolchain.ps1  Checksum-bound pinned editor-build gate
 |-- native_artifact_policy.ps1  Shared prohibited native-bundle path rules
 |-- platform_path_policy.ps1    Absolute environment-path policy for tooling
@@ -128,19 +94,18 @@ play.ps1 / play.sh / play.bat     Verify, build, and launch the native Godot gam
 
 Native `content-packs` and `radio-pack` in `native/tools/RepositoryChecks/` qualify canonical manifests and assemble one already-approved radio archive. Both stay outside `all` and do not approve radio content or change export eligibility. Native `interop-upstream` in the same tool verifies three reviewed HTTPS digests on the scheduled job. It stays outside `all` and ordinary CI. Native `product-review-prepare` prepares a pending manual-review workspace from a downloaded Release matrix. It stays outside `all` and ordinary CI and does not record physical execution, release acceptance, or publication eligibility. Native `radio-listening` rehashes exact review copies, writes a pending template, and validates an explicit human record. It stays outside `all` and ordinary CI and cannot change release approval, export eligibility, curation, or source bytes. Native `radio-audio` qualifies the closed radio set without modifying sources, curation, inventory, or export eligibility. `releaseApproved` stays false. It stays outside `all` and ordinary CI. The thirtieth slice moves station review-copy preparation to `radio-review`, outside `all` and ordinary CI. It does not modify sources, curation, inventory, or export eligibility. `releaseApproved`, `sourceReplacementApproved`, and `exportEligibilityChanged` stay false, and `humanListeningStatus` stays pending. `analyze_radio_audio.py` and its parser tests are removed. Native `radio-audio` and `radio-review` own probe, loudness, and silence parsing. Native `radio-preview` lists fixed cross-station samples without audio initialization or plays them through explicitly selected FFplay with Enter/q controls and bounded cleanup. It stays outside `all` and ordinary CI and does not approve a listening record. All Python manual operator scripts are removed.
 
-The Godot and C# paths are the default source-playable product. The Python package remains a frozen behavior oracle, fixture producer, and optional migration reference. New product behavior belongs in `game/` and `native/`.
+The Godot and C# paths are the sole product stack. The retired Python package, test suite, and lockfiles have been removed. All product work belongs in `game/` and `native/`.
 
 The optional post-1.0 interoperability source lives under `integrations/vibesnake-agent-plugin/` and `integrations/vibesnake-agent-knowledge/`. `integrations/agent-interop-baseline.json` is the machine-readable authority for reviewed MCP, Agent Plugins, Agent Skill, MCP Apps, and OKF pins, versions, schema digests, and review dates. The checked-in plugin directory contains the source manifest and skill; `scripts/package_agent_plugin.ps1` publishes the host and generates the root `mcp.json` only in its isolated output. The source forms are present in `player-*`, but neither the assembled plugin nor any Agent Arena entry point is part of the supported 1.0 player artifact. See [agent play integration](AGENT_PLAY.md).
 
-Persistence and configuration boundaries:
+Persistence and configuration boundaries live in `native/src/VibeSnake.Persistence/`:
 
-- [core/player_profile.py](../../src/vibesnake/core/player_profile.py): lifetime statistics and achievement state.
-- [core/customization.py](../../src/vibesnake/core/customization.py): active appearance and loadouts.
-- [core/high_scores.py](../../src/vibesnake/core/high_scores.py): canonical top-ten leaderboard and legacy import.
-- [core/user_settings.py](../../src/vibesnake/core/user_settings.py): audio and fullscreen preferences.
-- [data/json_store.py](../../src/vibesnake/data/json_store.py): atomic JSON writes and corrupt-file backups.
-- [data/paths.py](../../src/vibesnake/data/paths.py): user-data location and checkout-save migration.
-- [data/config.py](../../src/vibesnake/data/config.py): schema-versioned runtime configuration loading and validation.
+- [AchievementsDocument.cs](../../native/src/VibeSnake.Persistence/AchievementsDocument.cs): achievement unlock state.
+- [ProgressionDocument.cs](../../native/src/VibeSnake.Persistence/ProgressionDocument.cs): goals, curated cosmetic sets, loadouts, and Broadcast Tour progress.
+- [PersonalBestDocument.cs](../../native/src/VibeSnake.Persistence/PersonalBestDocument.cs) and [ScoreHistoryDocument.cs](../../native/src/VibeSnake.Persistence/ScoreHistoryDocument.cs): exact-category personal bests, top-ten history, and read-only legacy 0.2 import.
+- [PreferencesDocument.cs](../../native/src/VibeSnake.Persistence/PreferencesDocument.cs) and [InputBindingsDocument.cs](../../native/src/VibeSnake.Persistence/InputBindingsDocument.cs): schema-7 settings and remappable keyboard/controller bindings.
+- [ProfileDocumentWriter.cs](../../native/src/VibeSnake.Persistence/ProfileDocumentWriter.cs): cross-process locking, reparse-point rejection, bounded reads, and atomic JSON writes.
+- [ReplayStore.cs](../../native/src/VibeSnake.Persistence/ReplayStore.cs) and [OfflineChallengeStore.cs](../../native/src/VibeSnake.Persistence/OfflineChallengeStore.cs): verified replay library, household rival slots, and privacy-safe run cards.
 
 ## Assets
 
@@ -154,19 +119,12 @@ assets/
 
 The Python oracle directly depends on `assets/`. Native release exports admit only manifest-bound, export-eligible content, which is why the optional radio pack remains absent while `exportEligible` is zero. [CONTENT_PIPELINE.md](../content/CONTENT_PIPELINE.md) documents the generated inventory, rights gate, and measured source debt. [CONTENT_PACKS.md](../content/CONTENT_PACKS.md) defines the implemented manifest, allowlist, compatibility, and optional-failure contract for the native boundary.
 
-## Tests
+## Shared Fixtures
 
 ```text
 tests/
-|-- audio/                  Radio discovery and playback orchestration
-|-- core/                   Models, scoring, persistence, achievements, snake rendering
-|-- input/                  Input mapping and device routing
-|-- integration/            Game initialization, rendering, HUD, and gameplay flows
-|-- powerups/               Deterministic class-level power-up behavior
-|-- qa/                     Property, invariant, policy, simulation, report, and CLI tests
-|-- fixtures/shared/        Python-generated JSON consumed by native parity tests
-|-- rendering/              Menus, particles, and backgrounds
-`-- test_*.py               Cross-cutting and legacy deterministic tests
+|-- README.md               Notes on the retained shared rules fixtures
+`-- fixtures/shared/        Seven frozen JSON rule fixtures verified by RepositoryChecks and VibeSnake.Rules.Tests
 ```
 
 All files collected under `tests/` are deterministic automated checks. Manual and perceptual tools live under `scripts/manual/`; broken duplicate validators and import-time external-service runners have been removed.

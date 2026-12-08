@@ -30,11 +30,11 @@ Starvation bypasses Shield but can consume Last Stand. Eating during Gluttony st
 
 ## Shared lifecycle
 
-The [base class](../../src/vibesnake/powerups/base.py) has three terminal-safe states:
+Native power pickups and active states in `native/src/VibeSnake.Rules/SnakeRun.cs` and `PowerDecisionCatalog.cs` follow three terminal-safe states:
 
 1. Spawned and visible until collection or visibility expiry.
 2. Activated and updating until duration expiry or explicit consumption.
-3. Inactive and removed by the [manager](../../src/vibesnake/powerups/manager.py).
+3. Inactive and cleared deterministically by `SnakeRun`.
 
 Instant effects become inactive during activation. Last Stand overrides timed expiry and remains held until the death resolver consumes it. Reset clears every effect flag, obstacle, timer, and visual indicator.
 
@@ -150,4 +150,4 @@ A new or changed power-up is complete only when automated tests prove:
 - AI and human runs use the same gameplay rule unless explicitly documented.
 - Product-mode changes refresh the descriptive AI baseline without creating human targets.
 
-The current behavioral suite lives in [test_powerup_gameplay.py](../../tests/integration/test_powerup_gameplay.py), with lifecycle and class tests under [tests/powerups](../../tests/powerups/).
+The current behavioral and parity suite lives in [native/tests/VibeSnake.Rules.Tests/](../../native/tests/VibeSnake.Rules.Tests/) alongside the frozen shared fixtures under [tests/fixtures/shared/](../../tests/fixtures/shared/).

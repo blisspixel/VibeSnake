@@ -4,19 +4,16 @@
 
 - PowerShell 7, Git, and the .NET SDK 10.0.404 for native development and source play.
 - Godot 4.7.1 .NET, installed and verified by the root launchers or the bootstrap script.
-- Python 3.11 through 3.15 only for the frozen oracle, remaining parity tests, and Python syntax checks. Python 3.15 is recommended for that work.
 - A desktop environment for visible playtesting.
 - Exact toolchain values live in [native/toolchain.json](../../native/toolchain.json).
 
-Python 3.10 reached end of life on October 1, 2026. Python 3.15 is stable and is the default for migration development and single-version CI jobs; the reference suite covers maintained Python 3.11 through 3.15. The source reference uses Pygame Community Edition within major version 2, resolved with binary wheels through the checked-in universal locks. See the [official Python version status](https://devguide.python.org/versions/) and [pygame-ce package record](https://pypi.org/project/pygame-ce/).
-
-The optional `pre-commit` hook runner currently requires Python 3.14 or earlier because its PyYAML dependency has no CPython 3.15 wheels. It is omitted from 3.15 development installs; use a maintained 3.14 environment for the hook runner. CI runs the hook commands directly, including Ruff, dependency locks, repository checks, and tests, on the default Python version.
+The legacy Python runtime, test suite, and lockfiles have been retired. Neither source play, native development, nor CI requires Python.
 
 Install commands follow the current [PowerShell macOS guidance](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-macos) and [official .NET install-script options](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script). The exact SDK remains repository-pinned.
 
 ## Start native development
 
-Clone the repository, install PowerShell 7 and the pinned .NET SDK, then run the root launcher. Python installation is optional for native work.
+Clone the repository, install PowerShell 7 and the pinned .NET SDK, then run the root launcher.
 
 ```powershell
 git clone https://github.com/blisspixel/VibeSnake.git
@@ -25,28 +22,6 @@ cd VibeSnake
 ```
 
 On macOS or Linux, use `./play.sh`. Make product changes in `game/` and `native/`, then run `./scripts/test_native.ps1`. The full local qualification includes native contracts, coverage, formatting, the Release export compile, and the real Godot scene smoke.
-
-## Optional frozen-oracle setup on Windows
-
-```powershell
-git clone https://github.com/blisspixel/VibeSnake.git
-cd VibeSnake
-py -3.15 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.lock
-python -m pip install --no-deps --no-build-isolation -e .
-```
-
-## Optional frozen-oracle setup on macOS or Linux
-
-```bash
-git clone https://github.com/blisspixel/VibeSnake.git
-cd VibeSnake
-python3.15 -m venv .venv
-source .venv/bin/activate
-python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.lock
-python -m pip install --no-deps --no-build-isolation -e .
-```
 
 ## Run the native game
 
@@ -120,7 +95,7 @@ Required input and settings evidence includes `input_cadence.json` for exactly-o
 
 The smoke also requires onboarding, run-end, player-data recovery, bare-loop, accessibility, viewport, shell-presentation, audio-fallback, spectator-experience, and core-only optional-pack evidence. It records and reloads a live terminal replay in isolated user data, verifies read-only import and compatibility feedback, exercises bounded replay browse/playback, clean-capture, and equal-rules spectator controls through raw keyboard/controller routes, verifies privacy-safe atomic run-summary and local-league persistence, gates new runs during replay work, preserves queued terminal saves, and gives quit a bounded save-completion window. Warnings, leaked objects, missing evidence, missing replays, and incomplete atomic files fail the smoke before it prints `VIBESNAKE_GODOT_SMOKE_OK`. See [Replay System](../engineering/REPLAYS.md) for the complete contract.
 
-Before Godot import, native qualification writes `TestResults/native/dependency_inventory.json` from every committed NuGet and Python lock. The gate verifies its package uniqueness, source-lock references and hashes, combined digest, Git revision, runtime ID, and pinned Godot/.NET versions. Hosted platform jobs retain the file with the other qualification JSON.
+Before Godot import, native qualification writes `TestResults/native/dependency_inventory.json` from all eleven committed NuGet `packages.lock.json` files. The gate verifies its package uniqueness, source-lock references and hashes, combined digest, Git revision, runtime ID, and pinned Godot/.NET versions. Hosted platform jobs retain the file with the other qualification JSON.
 
 Qualify an exported player separately:
 
@@ -132,7 +107,7 @@ This command installs the checksum-bound editor and matching export templates wh
 
 ## Source builds
 
-The current immutable source build and checksums are published under [player-*](https://github.com/blisspixel/VibeSnake/releases) from the newest successfully qualified `main` push. Publication is serialized, so a newer qualified revision waits until the publisher already running finishes. The release contains the source archive, Python reference wheel and sdist, and `SHA256SUMS.txt`. The source archive includes development previews such as the Agent Plugin manifest and skill, the MCP host source and packaging script, and the generated Open Knowledge Format bundle. It is not a signed native player or a preassembled supported Agent Plugin. Versioned native alpha releases have a separate fail-closed pipeline, and the first tag remains blocked on approved packaged content and an exact artifact review. See [native release outputs](../release/PACKAGING.md) and [agent play integration](../engineering/AGENT_PLAY.md).
+The current immutable source build and checksums are published under [player-*](https://github.com/blisspixel/VibeSnake/releases) from the newest successfully qualified `main` push. Publication is serialized, so a newer qualified revision waits until the publisher already running finishes. The release contains the native source archive (`VibeSnake-player-source.zip`) and `SHA256SUMS.txt`. The source archive includes development previews such as the Agent Plugin manifest and skill, the MCP host source and packaging script, and the generated Open Knowledge Format bundle. It is not a signed native player or a preassembled supported Agent Plugin. Versioned native alpha releases have a separate fail-closed pipeline, and the first tag remains blocked on approved packaged content and an exact artifact review. See [native release outputs](../release/PACKAGING.md) and [agent play integration](../engineering/AGENT_PLAY.md).
 
 An opt-in System One watch can ask Jev, or a local compatible endpoint, for one legal action per step and print a factual ticker. It is not one of the ten offline Let's Play personalities. The command and route contract are in [Jev watch](../engineering/JEV_PLAY.md).
 
@@ -149,33 +124,17 @@ The screenshot route stages Godot output outside the committed evidence set, val
 ## Local quality loop
 
 ```powershell
-python -m pip_audit --strict --disable-pip --require-hashes --requirement requirements-ci.lock
-python -m pip_audit --strict --disable-pip --require-hashes --requirement requirements-runtime.lock
-python -m ruff format --check src tests scripts
-python -m ruff check src tests scripts
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- source .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- all .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- plugin integrations/vibesnake-agent-plugin
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- knowledge .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- interop .
+dotnet restore native/VibeSnake.slnx --locked-mode
+dotnet build native/VibeSnake.slnx --configuration Release --no-restore
+dotnet format native/VibeSnake.slnx --verify-no-changes --no-restore
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- all .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- plugin integrations/vibesnake-agent-plugin
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- knowledge .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- interop .
 ./scripts/package_agent_plugin.ps1 -OutputRoot TestResults/agent-plugin -Force
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- plugin TestResults/agent-plugin/portable/vibesnake-agent --require-mcp
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- plugin TestResults/agent-plugin/portable/vibesnake-agent --require-mcp
 ./scripts/package_agent_host.ps1 -OutputRoot TestResults/agent-host -Force
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- screenshots .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- badges .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- logo .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- inventory .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- materials .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- rehearsal .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- movement .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- core-rules .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- shield .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- phase-shift .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- last-stand .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- remaining-powers .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- achievement-candidates .
-python -m vibesnake.qa --seeds 0 1 2 3 4 --steps 500 --output qa_reports/core.json
-python -m pytest --cov=vibesnake --cov-report=term-missing --cov-report=xml
+./scripts/test_native.ps1
 ```
 
 The `achievement-candidates` route compares the checked fixture with a closed native rendering of the four reviewed Python-origin vectors. It does not execute C# rules, so `SharedAchievementCandidateTraceParityTests` remains an independent live consumer. Use `achievement-candidates-write [repository-root]` only to restore the fixed fixture's exact canonical LF bytes after review.
@@ -192,31 +151,7 @@ The read-only `materials [repository-root]` route validates the closed V090-09 c
 
 The read-only `rehearsal [repository-root]` route validates the exact V090-10 protocol foundation. Use `rehearsal-write <output> [repository-root]` for the canonical pending `release-rehearsal-handoff-v2` CI evidence. Only retained staged workspaces use `rehearsal-record <record> <expected-revision> <output> [repository-root]`. The record route requires a separate `release-materials-acceptance-v1` decision for the same revision, version, candidate, and three artifact manifests, plus all 33 passing platform-operation cells, withdrawal evidence, protected-data preservation, and four verified operational roles. It validates retained evidence and never performs an install, approval, signing action, withdrawal, or publication.
 
-The suite configures dummy SDL drivers and temporary save storage through [tests/conftest.py](../../tests/conftest.py).
-
-`requirements.txt`, `requirements-runtime.txt`, and `requirements-dev.txt` are
-human-edited constraint inputs. `requirements-runtime.lock` is the player and
-local build graph for Python 3.11 through 3.15, and `requirements-ci.lock` is the
-development and CI graph for the same range. Both locks use exact versions and
-SHA-256 hashes. After an intentional input change, regenerate and recheck the
-affected profile with:
-
-```powershell
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- lock-write ci .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- lock-write runtime .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- locks .
-```
-
-Regeneration requires exactly `uv 0.11.33`; ordinary installation and CI do
-not. The native writer prefers the checkout `.venv` resolver and refuses an
-incompatible version instead of silently falling back. Each lock header records
-that resolver version. Both freshness identities
-include `pyproject.toml` plus their ordered requirement inputs. A stale
-resolution or changed build contract therefore fails before tests. Local Git
-checkouts can install the repository-owned hooks with `pre-commit install`; CI
-invokes the same commands directly.
-
-The gameplay QA command runs the frozen Python reference adapter. Shared fixtures prove the implemented Python-to-C# rules scope, and the native export command proves the current platform's packaged player. The native Godot build is the default source player; Python remains in the tree for oracle reproduction and migration evidence through 1.0. Remaining platform, physical-device, content, and human acceptance work is tracked in [TECHNOLOGY_STRATEGY.md](../decisions/TECHNOLOGY_STRATEGY.md) and the [roadmap](../../ROADMAP.md).
+The native suite isolates all temporary storage under per-test temporary directories and runs without a visible display. All eleven NuGet `packages.lock.json` files are restored with `--locked-mode` and audited via `NuGetAudit`. The legacy Python runtime, lockfiles, and test tree have been retired; the seven frozen shared rules fixtures under `tests/fixtures/shared/` remain verified by `RepositoryChecks` and `VibeSnake.Rules.Tests`. Remaining platform, physical-device, content, and human acceptance work is tracked in [TECHNOLOGY_STRATEGY.md](../decisions/TECHNOLOGY_STRATEGY.md) and the [roadmap](../../ROADMAP.md).
 
 ## Project conventions
 

@@ -31,23 +31,13 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.15"
-
-      - name: Build wheel and sdist
-        run: |
-          python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.lock
-          python -m build --no-isolation
-
       - name: Create playable source archive
         shell: bash
         run: |
           set -euo pipefail
           STAGE="${RUNNER_TEMP}/vibesnake-player"
-          mkdir -p "${STAGE}"
-          # Ship everything a player needs: code, assets (including radio), docs entry points.
+          mkdir -p "${STAGE}" dist
+          # Ship everything a player needs: native game, assets (including radio), docs entry points.
           rsync -a \
             --exclude '.git' \
             --exclude '.github' \
@@ -58,41 +48,26 @@ jobs:
             --exclude 'bin' \
             --exclude 'obj' \
             --exclude '*.egg-info' \
-            --exclude '.pytest_cache' \
-            --exclude '.ruff_cache' \
-            --exclude '.mypy_cache' \
-            --exclude '__pycache__' \
             --exclude 'TestResults' \
             --exclude 'qa_reports' \
             --exclude 'dist' \
             --exclude 'build' \
-            --exclude '*.pyc' \
             ./ "${STAGE}/VibeSnake/"
           (
             cd "${STAGE}"
             zip -r "${GITHUB_WORKSPACE}/dist/VibeSnake-player-source.zip" VibeSnake
           )
-          python - <<'PY'
-          from pathlib import Path
-          import hashlib
-          dist = Path("dist")
-          lines = []
-          for path in sorted(dist.iterdir()):
-              if path.is_file():
-                  with path.open("rb") as stream:
-                      digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                  lines.append(f"{digest}  {path.name}")
-          (dist / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-          print("\n".join(lines))
-          PY
+          (
+            cd dist
+            sha256sum VibeSnake-player-source.zip > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
 
       - name: Upload player artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: vibesnake-player-build
           path: |
-            dist/*.whl
-            dist/*.tar.gz
             dist/VibeSnake-player-source.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
@@ -151,10 +126,6 @@ jobs:
           cd VibeSnake
           ./play.sh
           \`\`\`
-
-          **Frozen Python reference**
-
-          The wheel and source distribution are the migration oracle and regression reference. They are not the default Godot/C# player and are not required by \`play.ps1\` or \`play.sh\`.
 
           Includes the eight-station offline radio catalog under \`assets/audio/radio/\`.
           EOF

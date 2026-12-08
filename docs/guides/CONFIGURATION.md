@@ -4,9 +4,9 @@ Vibe Snake separates developer-controlled runtime balance from player-controlled
 
 ## Runtime configuration
 
-The source checkout reads [assets/config/config.json](../../assets/config/config.json) once during module import. Values are recursively merged over the safe defaults in [config.py](../../src/vibesnake/data/config.py), validated, and exposed as constants through [settings.py](../../src/vibesnake/data/settings.py). Restart the process after changing this file.
+Native rules defaults live in [RunConfig.cs](../../native/src/VibeSnake.Rules/RunConfig.cs) and [RunModeCatalog.cs](../../native/src/VibeSnake.Rules/RunModeCatalog.cs). The checkout also retains [assets/config/config.json](../../assets/config/config.json) as a reference layout snapshot.
 
-The current configuration schema is version 1. Malformed JSON falls back to embedded defaults. Invalid individual values produce a console warning and use the corresponding default. A schema newer than the running game is not interpreted and causes the whole runtime configuration to fall back safely.
+Native configuration values are schema-validated and hash-bound (`sha256-canonical-runconfig-v3`) into replay and score identity. Unknown or future schemas fail closed safely rather than mutating player files.
 
 ## Supported keys
 
@@ -36,7 +36,7 @@ The preset descriptions are human-readable metadata. Unknown keys have no runtim
 
 ## Player preferences
 
-The Settings menu and related hotkeys persist these values in `preferences.json` through [UserSettings](../../src/vibesnake/core/user_settings.py):
+The Settings screen and related shortcuts persist player preferences in schema-7 `preferences.json` through [PreferencesDocument.cs](../../native/src/VibeSnake.Persistence/PreferencesDocument.cs) (and remappable bindings through [InputBindingsDocument.cs](../../native/src/VibeSnake.Persistence/InputBindingsDocument.cs)):
 
 | Preference | Range | Behavior |
 | --- | --- | --- |
@@ -73,11 +73,11 @@ These settings are for automated checks, not normal play.
 
 ## Validation workflow
 
-After changing configuration, run the focused tests and then launch visibly:
+After changing configuration or preference schemas, run the native qualification suite and launch visibly:
 
 ```powershell
-python -m pytest tests/core/test_config.py tests/powerups/test_manager.py
-python -m vibesnake
+./scripts/test_native.ps1
+./play.ps1
 ```
 
-Automated tests cover merging, invalid types and ranges, future schemas, named and custom resolution behavior, and configured power-up visibility.
+Automated native tests cover schema migration, invalid types and ranges, future-schema preservation, atomic persistence, and configured power-up behavior.

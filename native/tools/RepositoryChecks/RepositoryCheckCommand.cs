@@ -19,16 +19,8 @@ public static class ProductVersionCheck
         @"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?$",
         RegexOptions.CultureInvariant);
 
-    private static readonly Regex PackageVersionPattern = new(
-        "^version\\s*=\\s*\"([^\"]+)\"\\s*$",
-        RegexOptions.CultureInvariant | RegexOptions.Multiline);
-
     private static readonly Regex NativeVersionPattern = new(
         "public const string AppVersion = \"([^\"]+)\";",
-        RegexOptions.CultureInvariant);
-
-    private static readonly Regex PythonVersionPattern = new(
-        "__version__ = \"([^\"]+)\"",
         RegexOptions.CultureInvariant);
 
     public static RepositoryCheckResult Inspect(string repositoryRoot)
@@ -38,11 +30,9 @@ public static class ProductVersionCheck
         var failures = new List<string>();
 
         string canonicalVersion;
-        string packageVersion;
         try
         {
             canonicalVersion = ReadCanonicalVersion(root);
-            packageVersion = MapPackageVersion(canonicalVersion);
         }
         catch (Exception exception) when (
             exception is IOException
@@ -54,44 +44,26 @@ public static class ProductVersionCheck
             return Failed(failures);
         }
 
-        var packageValue = ReadSingleValue(
-            root,
-            "pyproject.toml",
-            PackageVersionPattern,
-            "package version",
-            failures);
         var nativeValue = ReadSingleValue(
             root,
             Path.Combine("game", "scripts", "ProductIdentity.cs"),
             NativeVersionPattern,
             "ProductIdentity.AppVersion",
             failures);
-        var pythonValue = ReadSingleValue(
-            root,
-            Path.Combine("src", "vibesnake", "__init__.py"),
-            PythonVersionPattern,
-            "Python fallback version",
-            failures);
 
-        if (failures.Count == 0
-            && (nativeValue != canonicalVersion
-                || packageValue != packageVersion
-                || pythonValue != packageVersion))
+        if (failures.Count == 0 && nativeValue != canonicalVersion)
         {
             failures.Add(
                 "Product version mismatch: "
                 + $"VERSION='{canonicalVersion}' "
-                + $"pyproject.toml='{packageValue}' "
-                + $"Python fallback='{pythonValue}' "
-                + $"ProductIdentity.AppVersion='{nativeValue}'; "
-                + $"expected package version='{packageVersion}'");
+                + $"ProductIdentity.AppVersion='{nativeValue}'");
         }
 
         return failures.Count == 0
             ? new RepositoryCheckResult(
                 "Product version alignment",
                 true,
-                $"Product versions aligned: product={canonicalVersion} package={packageVersion}",
+                $"Product versions aligned: product={canonicalVersion}",
                 [])
             : Failed(failures);
     }
@@ -479,17 +451,7 @@ public static class RepositoryCheckCommand
         IReadOnlyList<string>? arguments,
         TextWriter standardOutput,
         TextWriter standardError) =>
-        RunCore(arguments, standardOutput, standardError, resolver: null, upstreamFetch: null);
-
-    internal static int Run(
-        IReadOnlyList<string>? arguments,
-        TextWriter standardOutput,
-        TextWriter standardError,
-        IDependencyResolverProcess resolver)
-    {
-        ArgumentNullException.ThrowIfNull(resolver);
-        return RunCore(arguments, standardOutput, standardError, resolver, upstreamFetch: null);
-    }
+        RunCore(arguments, standardOutput, standardError, upstreamFetch: null);
 
     internal static int Run(
         IReadOnlyList<string>? arguments,
@@ -498,7 +460,7 @@ public static class RepositoryCheckCommand
         Func<string, byte[]> upstreamFetch)
     {
         ArgumentNullException.ThrowIfNull(upstreamFetch);
-        return RunCore(arguments, standardOutput, standardError, resolver: null, upstreamFetch);
+        return RunCore(arguments, standardOutput, standardError, upstreamFetch);
     }
 
     internal static int Run(
@@ -512,7 +474,6 @@ public static class RepositoryCheckCommand
             arguments,
             standardOutput,
             standardError,
-            resolver: null,
             upstreamFetch: null,
             reviewQualifier);
     }
@@ -528,7 +489,6 @@ public static class RepositoryCheckCommand
             arguments,
             standardOutput,
             standardError,
-            resolver: null,
             upstreamFetch: null,
             reviewQualifier: null,
             radioToolRunner);
@@ -538,7 +498,6 @@ public static class RepositoryCheckCommand
         IReadOnlyList<string>? arguments,
         TextWriter standardOutput,
         TextWriter standardError,
-        IDependencyResolverProcess? resolver,
         Func<string, byte[]>? upstreamFetch,
         ProductReviewPreparationCheck.MatrixQualifier? reviewQualifier = null,
         RadioAudioAnalysisCheck.RadioToolRunner? radioToolRunner = null)
@@ -613,13 +572,6 @@ public static class RepositoryCheckCommand
             && arguments[0] == "freeze-baseline")
         {
             return RunFreezeBaseline(arguments, standardOutput, standardError);
-        }
-
-        if (arguments is not null
-            && arguments.Count > 0
-            && arguments[0] == "lock-write")
-        {
-            return RunLockWrite(arguments, standardOutput, standardError, resolver);
         }
 
         if (arguments is not null
@@ -799,7 +751,7 @@ public static class RepositoryCheckCommand
 
         if (arguments is null
             || arguments.Count is < 1 or > 2
-            || arguments[0] is not ("achievement-candidates" or "all" or "badges" or "core-rules" or "docs" or "external-validation" or "freeze" or "interop" or "inventory" or "inventory-release" or "knowledge" or "last-stand" or "locks" or "logo" or "manual-matrix" or "materials" or "movement" or "phase-shift" or "rehearsal" or "remaining-powers" or "screenshots" or "shield" or "source" or "stable" or "version"))
+            || arguments[0] is not ("achievement-candidates" or "all" or "badges" or "core-rules" or "docs" or "external-validation" or "freeze" or "interop" or "inventory" or "inventory-release" or "knowledge" or "last-stand" or "logo" or "manual-matrix" or "materials" or "movement" or "phase-shift" or "rehearsal" or "remaining-powers" or "screenshots" or "shield" or "source" or "stable" or "version"))
         {
             WriteUsage(standardError);
             return 2;
@@ -832,7 +784,6 @@ public static class RepositoryCheckCommand
             "inventory-release" => new[] { ContentInventoryCheck.Inspect(repositoryRoot, requireReleaseReady: true) },
             "knowledge" => new[] { AgentKnowledgeCheck.Inspect(repositoryRoot) },
             "last-stand" => new[] { LastStandFixtureCheck.Inspect(repositoryRoot) },
-            "locks" => new[] { DependencyLockCheck.Inspect(repositoryRoot) },
             "external-validation" => new[] { ExternalValidationCheck.Inspect(repositoryRoot) },
             "logo" => new[] { ProjectLogoCheck.Inspect(repositoryRoot) },
             "manual-matrix" => new[] { ManualProductMatrixCheck.Inspect(repositoryRoot) },
@@ -861,7 +812,6 @@ public static class RepositoryCheckCommand
                 DocumentationCheck.Inspect(repositoryRoot),
                 CandidateFreezeCheck.Inspect(repositoryRoot),
                 ContentInventoryCheck.Inspect(repositoryRoot),
-                DependencyLockCheck.Inspect(repositoryRoot),
                 ProjectLogoCheck.Inspect(repositoryRoot),
                 ReleaseMaterialsCheck.Inspect(repositoryRoot),
                 ReleaseRehearsalCheck.Inspect(repositoryRoot),
@@ -1786,52 +1736,6 @@ public static class RepositoryCheckCommand
         return 0;
     }
 
-    private static int RunLockWrite(
-        IReadOnlyList<string> arguments,
-        TextWriter standardOutput,
-        TextWriter standardError,
-        IDependencyResolverProcess? resolver)
-    {
-        if (arguments.Count is < 2 or > 3
-            || arguments[1] is not ("ci" or "runtime"))
-        {
-            WriteUsage(standardError);
-            return 2;
-        }
-
-        string repositoryRoot;
-        try
-        {
-            repositoryRoot = Path.GetFullPath(arguments.Count == 3 ? arguments[2] : ".");
-        }
-        catch (Exception exception) when (
-            exception is ArgumentException or NotSupportedException)
-        {
-            standardError.WriteLine("Repository root is invalid.");
-            return 2;
-        }
-
-        try
-        {
-            var count = resolver is null
-                ? DependencyLockCheck.WriteProfile(repositoryRoot, arguments[1])
-                : DependencyLockCheck.WriteProfile(repositoryRoot, arguments[1], resolver);
-            standardOutput.WriteLine(
-                $"Python {arguments[1]} dependency lock written: packages={count}");
-            return 0;
-        }
-        catch (Exception exception) when (
-            exception is IOException
-                or UnauthorizedAccessException
-                or InvalidDataException)
-        {
-            standardError.WriteLine(
-                "Dependency lock generation failed: "
-                + exception.Message.Replace('\r', ' ').Replace('\n', ' ').Trim());
-            return 1;
-        }
-    }
-
     private static int RunFreezeBaseline(
         IReadOnlyList<string> arguments,
         TextWriter standardOutput,
@@ -1889,7 +1793,7 @@ public static class RepositoryCheckCommand
     private static void WriteUsage(TextWriter writer)
     {
         writer.WriteLine(
-            "Usage: RepositoryChecks <achievement-candidates|all|badges|core-rules|docs|external-validation|freeze|interop|inventory|inventory-release|knowledge|last-stand|locks|logo|manual-matrix|materials|movement|phase-shift|rehearsal|remaining-powers|screenshots|shield|source|stable|version> "
+            "Usage: RepositoryChecks <achievement-candidates|all|badges|core-rules|docs|external-validation|freeze|interop|inventory|inventory-release|knowledge|last-stand|logo|manual-matrix|materials|movement|phase-shift|rehearsal|remaining-powers|screenshots|shield|source|stable|version> "
             + "[repository-root]");
         writer.WriteLine(
             "       RepositoryChecks achievement-candidates-write [repository-root]");
@@ -1943,8 +1847,6 @@ public static class RepositoryCheckCommand
         writer.WriteLine(
             "       RepositoryChecks freeze-baseline <revision> <generated-utc> "
             + "[repository-root] [output]");
-        writer.WriteLine(
-            "       RepositoryChecks lock-write <ci|runtime> [repository-root]");
         writer.WriteLine(
             "       RepositoryChecks plugin <plugin-root> [--require-mcp]");
         writer.WriteLine(

@@ -13,7 +13,7 @@
 
 Vibe Snake is a native Godot and C# arcade successor to Snake. It combines a clean wraparound core with starvation pressure, combos, tactical powers, cosmetic progression, AI spectator channels, replays, and an offline radio framework.
 
-The product path is Godot 4.7.1, .NET 10, and pure C# rules. The older Python/Pygame implementation remains a frozen behavior oracle and migration reference. New product work belongs in `game/` and `native/`.
+The sole implementation stack is Godot 4.7.1, .NET 10, and pure C# rules under `game/` and `native/`. The legacy Python/Pygame reference has been retired while preserving its seven frozen deterministic rules fixtures under `tests/fixtures/shared/`.
 
 This is active `0.3.0-alpha.1` development. Automated Windows, macOS, and Linux qualification is extensive, but Store-ready 1.0 is not ready. Physical-device review, named-hardware performance, approved content packs, signing, and structured human playtesting remain release gates. See [current status](docs/release/STATUS.md) and the [roadmap](ROADMAP.md) for the evidence-backed details.
 
@@ -99,9 +99,7 @@ On Linux or macOS with [mise](https://mise.jdx.dev/), install the prerequisites:
 mise use -g powershell@7.6.6 dotnet@10.0.404
 ```
 
-The older `scripts/install_player.sh` now reaches this native launcher. The
-`vibesnake play` command also redirects to the native launcher from a checkout;
-package-only installs explain how to obtain the source. First use can take a few
+Both `scripts/install_player.sh` and `scripts/install_player.ps1` bootstrap and launch this native player directly. First use can take a few
 minutes for the verified editor download, build and asset imports. Source play
 still uses the editor's debug runtime. A player Release export remains tied to
 the content and three-platform qualification gates above; changing the managed

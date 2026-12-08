@@ -3,11 +3,6 @@ version: 2
 # repo stays a single clean main branch. Security updates still apply when
 # GitHub reports vulnerable deps. Re-enable monthly groups when ready to batch.
 updates:
-  - package-ecosystem: pip
-    directory: "/"
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 0
   - package-ecosystem: nuget
     directory: "/native"
     schedule:

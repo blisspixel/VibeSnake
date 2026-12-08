@@ -30,8 +30,8 @@ filename prefix. All eight stations are populated in a normal clone.
 | The Strike | `the_strike` | 11 | `the_strike_`, `rock_` |
 | Underground Scales | `underground_scales` | 12 | `underground_scales_`, `hiphop_` |
 
-The mapping lives in [radio_manager.py](../../src/vibesnake/audio/radio_manager.py).
-Tests assert station discovery, cycling, track uniqueness, empty-library
+The source-checkout prefix table lives in the native Godot audio bridge under `game/scripts/RadioStreamPlayer.cs` and `native/src/VibeSnake.Persistence/RadioCatalog.cs`.
+Native tests assert station discovery, cycling, track uniqueness, empty-library
 handling, and playback orchestration. Procedural SFX fallbacks still cover
 missing event cues when individual SFX files are absent.
 
@@ -122,7 +122,7 @@ The target Godot audio system uses streamed tracks and explicit Master, Music, S
 
 ## Production-tool boundary
 
-Native runtime play uses Godot and .NET without Python. The frozen Python reference installs the hashed [runtime lock](../../requirements-runtime.lock).
+Native runtime play uses Godot and .NET without Python. The retired Python reference and its requirements locks have been removed from the repository.
 No credentialed audio-generation or model-based grading dependency is part of
 the public source graph. Historical production scripts and their dependency
 lock are preserved only in the ignored local archive because they do not meet

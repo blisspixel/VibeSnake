@@ -1,6 +1,0 @@
-# Reproducible source-player installation graph.
--r requirements.txt
-
-# Build backend required by the no-build-isolation editable install.
-setuptools>=84.1,<85
-wheel>=0.45,<1

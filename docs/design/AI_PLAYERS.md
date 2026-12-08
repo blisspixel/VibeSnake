@@ -4,7 +4,7 @@
 
 AI spectator mode uses the same snake movement interface as a human run. The checkout includes ten built-in compatibility personalities and one Python-oracle custom JSON example.
 
-The ship-product policy lives in pure C# under `native/src/VibeSnake.Rules/AiPersonality*.cs`. The frozen Python behavior oracle remains in [player.py](../../src/vibesnake/ai/player.py), and its cosmetic mappings remain in [customization.py](../../src/vibesnake/core/customization.py). The native catalog preserves the ten compatibility IDs, original traits, descriptions, and colors while V080-03 performs the measured truthfulness migration.
+The ship-product policy lives in pure C# under `native/src/VibeSnake.Rules/AiPersonality*.cs`, and cosmetic sets live in `native/src/VibeSnake.Rules/CosmeticSetCatalog.cs`. The native catalog preserves the ten compatibility IDs, original traits, descriptions, and colors while V080-03 performs the measured truthfulness migration.
 
 ## Personality fields
 

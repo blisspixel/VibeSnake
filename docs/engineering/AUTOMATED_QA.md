@@ -4,7 +4,7 @@ This document defines the automatic testing system that should bring each build 
 
 ## Current implemented foundation
 
-The repository now includes a seeded reference-core laboratory under [src/vibesnake/qa](../../src/vibesnake/qa). It exercises the production `Snake`, `Food`, and `ScoreManager` implementations without rendering or audio.
+The repository runs its deterministic gameplay, balance, property, security, and repository-contract QA suite in native C# under [native/tests/VibeSnake.Rules.Tests/](../../native/tests/VibeSnake.Rules.Tests/) and [native/tools/RepositoryChecks/](../../native/tools/RepositoryChecks/), exercising `SnakeRun`, `VibeSnake.Persistence`, `VibeSnake.AgentPlay`, `VibeSnake.AgentViewer`, `VibeSnake.AgentHost`, and `VibeSnake.JevPlay` without rendering or audio, alongside the frozen Python-origin shared fixtures under [tests/fixtures/shared/](../../tests/fixtures/shared/).
 
 It currently provides:
 

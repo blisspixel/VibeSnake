@@ -22,7 +22,7 @@ The game defines 25 achievements:
 - 4 epic.
 - 1 legendary.
 
-Conditions cover first runs, food, wraps, power-ups, survival time, scores, combo multipliers, length, total games, near misses, and play time of day. The canonical definitions and condition evaluator are in [achievements.py](../../src/vibesnake/core/achievements.py).
+Conditions cover first runs, food, wraps, power-ups, survival time, scores, combo multipliers, length, total games, near misses, and play time of day. The canonical native definitions and evaluator live in [native/src/VibeSnake.Rules/AchievementCatalog.cs](../../native/src/VibeSnake.Rules/AchievementCatalog.cs) and [native/src/VibeSnake.Persistence/AchievementsDocument.cs](../../native/src/VibeSnake.Persistence/AchievementsDocument.cs).
 
 Achievement checks occur when a human run ends. Newly unlocked entries are queued for display and stored inside `player_profile.json`, so achievement state has the same lifecycle and owner as the statistics it depends on.
 
@@ -40,7 +40,7 @@ The cosmetic system exposes five independent axes:
 
 That yields 12 x 6 x 5 x 6 x 5, or 10,800 combinations. Current choices and up to five loadouts are stored in `customization.json`.
 
-Unlock thresholds are defined in [customization.py](../../src/vibesnake/core/customization.py). The UI should use the same map rather than duplicating requirement copy.
+Native curated cosmetic sets and unlock requirements are defined in [native/src/VibeSnake.Rules/CosmeticSetCatalog.cs](../../native/src/VibeSnake.Rules/CosmeticSetCatalog.cs). The UI uses that catalog rather than duplicating requirement copy.
 
 The raw 10,800 count is an implementation fact, not a quality target. The 1.0 progression pass curates smaller authored sets and removes combinations that are interchangeable, thematically incoherent, clipped, or less readable than the default appearance.
 
@@ -91,11 +91,9 @@ The Godot product now implements the automated progression foundation in pure C#
 
 `progression-qualification-v1` covers raw keyboard and controller goal highlighting, Tour browsing/start/return, locked-event rejection, fixed-seed practice isolation, cosmetic selection/loadout persistence, bounded reduced-motion notifications, catalog validation, canonical context references, and rules hash isolation. It deliberately reports `pending-zero-reviewed-human-sessions`: AI and deterministic fixtures do not set human pacing targets.
 
-## Python reference leaderboard
+## Legacy Python 0.2 leaderboard import
 
-[HighScoreTable](../../src/vibesnake/core/high_scores.py) is the sole leaderboard repository. It stores up to ten validated entries with name, score, and timestamp in descending order in `high_scores.json`. The HUD reads from that repository and does not write a separate score file.
-
-Older checkouts may contain `highscore.json`, which held one HUD score. On first eligible load, `HighScoreTable` imports that entry, merges it with the canonical top ten, and records the completed import in `high_scores.json`. The legacy file is never modified and is not imported again.
+Older 0.2 Python checkouts wrote a top-ten `high_scores.json` table (and earlier builds wrote a single-score `highscore.json`). The native `ScoreHistoryStore` in [ScoreHistoryDocument.cs](../../native/src/VibeSnake.Persistence/ScoreHistoryDocument.cs) preserves a one-time read-only importer for that schema-1 format without modifying the source file.
 
 ## Native local scores
 
@@ -141,15 +139,15 @@ On first normal launch, known save files in the former project `data/` directory
 
 ## Durability and compatibility
 
-All four Python repositories share the primitives in [json_store.py](../../src/vibesnake/data/json_store.py):
+All native profile stores share the hardened primitives in [ProfileDocumentWriter.cs](../../native/src/VibeSnake.Persistence/ProfileDocumentWriter.cs):
 
-- Writes go to a temporary file in the destination directory, are flushed to disk, and replace the previous document atomically.
-- Unreadable or structurally invalid JSON is copied to a non-overwriting `.corrupt.bak` file before defaults are used.
-- Unversioned schema 0 documents are migrated to schema 1 when loaded.
+- Writes go to a temporary file in the destination directory, are flushed to disk, and replace the previous document atomically under a cross-process lock.
+- Unreadable or structurally invalid JSON is rejected or quarantined without silent overwrite.
+- Older supported schema versions migrate deterministically on load.
 - A file written by a newer schema is not overwritten by this version of the game.
-- Numeric counters, leaderboard entries, loadout counts, preferences, and required structures are validated or bounded during load.
+- Numeric counters, leaderboard entries, loadout counts, preferences, and required structures are validated and bounded during load.
 
-Migration, corruption, future-version, isolation, and failed-write behavior are covered in [test_persistence.py](../../tests/core/test_persistence.py) and [test_paths.py](../../tests/core/test_paths.py).
+Migration, corruption, future-version, isolation, and failed-write behavior are covered in [native/tests/VibeSnake.Rules.Tests/](../../native/tests/VibeSnake.Rules.Tests/).
 
 Native score writes use strict bounded parsing and atomic temporary-file replacement. The Local Scores reset category backs up, verifies, removes, and restores `personal_bests.json` and `score_history.json` together while leaving the player-supplied import source alone.
 
