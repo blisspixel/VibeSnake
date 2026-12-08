@@ -374,7 +374,8 @@ public sealed partial class RunReplay
         // are charged dynamically before each step because their cadence depends
         // on run state.
         var bodyCanShrink = simulation.LastStandHeld
-            || simulation.Configuration.PowerSpawnIntervalTicks > 0;
+            || simulation.Configuration.PowerSpawnIntervalTicks > 0
+            || simulation.PowerPickup is { Kind: PowerKind.LastStand or PowerKind.SegmentDetach };
         var minimumHashPasses = _steps.Count + 2L;
         var exceedsPreflightFloor = bodyCanShrink
             ? (_steps.Count == 0

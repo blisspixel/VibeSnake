@@ -321,7 +321,7 @@ public sealed class AiPersonalityController
 
     private static bool IsSafe(SnakeRun run, Direction direction)
     {
-        if (run.HasPhaseShift)
+        if (run.PhaseShiftTicksRemaining > 1)
         {
             return true;
         }
@@ -350,7 +350,7 @@ public sealed class AiPersonalityController
             var bodyCollision = run.Body.Contains(neighbor)
                 && neighbor != run.Body[0]
                 && neighbor != run.Head;
-            if (run.HasPhaseShift
+            if (run.PhaseShiftTicksRemaining > 2
                 || (!bodyCollision && !run.DetachedObstacles.Contains(neighbor)))
             {
                 count++;

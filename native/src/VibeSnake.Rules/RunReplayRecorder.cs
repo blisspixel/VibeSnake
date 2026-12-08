@@ -68,6 +68,7 @@ public sealed class RunReplayRecorder
 
         _initialCanonicalState = liveRun.SerializeCanonicalState();
         _mirror = SnakeRun.RestoreCanonicalState(_initialCanonicalState);
+        _mirror.ApplyProfileUnlocks(liveRun.ProfileUnlockedAchievements);
         _checkpointInterval = checkpointInterval;
         _appVersion = appVersion?.Trim();
         if (capturedAtUtc is not null)
@@ -176,6 +177,7 @@ public sealed class RunReplayRecorder
             _mirror.QueueDirection(command);
         }
 
+        _mirror.ApplyProfileUnlocks(liveRun.ProfileUnlockedAchievements);
         var mirrorResult = _mirror.Step();
         if (mirrorResult != actualResult)
         {
