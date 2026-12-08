@@ -16,7 +16,7 @@ public sealed class SharedLastStandTraceParityTests
         Assert.Equal(1, fixture.SchemaVersion);
         Assert.Equal("last-stand-rules-targeted-v1", fixture.Contract);
         Assert.Equal(SnakeRun.RulesetId, fixture.Ruleset.Id);
-        Assert.Equal(SnakeRun.RulesVersion, fixture.Ruleset.Version);
+        Assert.Equal(4, fixture.Ruleset.Version);
         Assert.Equal("positions-and-power-state-injected-v1", fixture.RandomnessPolicy);
         Assert.Equal("python-production-last-stand-v1", fixture.SourceEngine);
         Assert.Equal(

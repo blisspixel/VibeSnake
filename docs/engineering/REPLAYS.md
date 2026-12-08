@@ -92,15 +92,15 @@ paths for selected stored entries.
 | --- | --- | --- |
 | Replay schema | `1` | A different schema returns `UnsupportedSchema` and remains untouched |
 | Kind | `vibesnake-run-replay` | A different kind returns `UnsupportedKind` |
-| Rules identity | `vibesnake-core@4` | A different ID or version is rejected before execution |
+| Rules identity | `vibesnake-core@5` | A different ID or version is rejected before execution |
 | Random algorithm | `pcg-xsh-rr-32-v1` | An unknown algorithm is rejected before execution |
-| State hash | `fnv1a64-canonical-json-v4` | An unknown algorithm is rejected before execution |
+| State hash | `fnv1a64-canonical-json-v5` | An unknown algorithm is rejected before execution |
 | Config hash | `sha256-canonical-runconfig-v3` | Envelope stores effective `configHash`; mode identity, starvation/combo/speed/length switches, DDA enabled state, and adaptive policy are bound into it, and verification rejects restore or mid-run identity drift (`ConfigIdentityDiverged`) |
 | App version | Optional shell-supplied string | Present on new captures; omitted on legacy envelopes; not used for rules determinism |
 | Capture time | Optional shell-supplied canonical UTC string | New product captures use `yyyy-MM-ddTHH:mm:ss.fffZ`; omitted on legacy envelopes; never read from a rules-layer clock |
 | Explicit seeds | Optional gameplay and AI seed pair | A known master seed is stored on a new capture, including an agent save that has no shell timestamp. The pair must match. A timestamp requires both seeds. Omitting the pair is reserved for legacy envelopes |
 | Integrity | `sha256-canonical-replay-payload-v1` | A changed payload returns `IntegrityMismatch` |
-| Embedded state | Canonical state schema 3 | Invalid or impossible state returns `InvalidPayload`; schema 2 states remain intact and fail compatibility |
+| Embedded state | Canonical state schema 4 | Invalid or impossible state returns `InvalidPayload`; schema 3 and earlier states remain intact and fail compatibility |
 
 The envelope stores the canonical initial state, ordered logical attempts by
 step, deterministic checkpoints, final tick, status, death cause, score, and

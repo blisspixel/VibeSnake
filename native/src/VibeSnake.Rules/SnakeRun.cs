@@ -10,8 +10,8 @@ public sealed partial class SnakeRun
 {
     public const string RulesetId = RulesetIdentity.CurrentId;
     public const int RulesVersion = RulesetIdentity.CurrentVersion;
-    public const int CanonicalStateSchemaVersion = 3;
-    public const string StateHashAlgorithmId = "fnv1a64-canonical-json-v4";
+    public const int CanonicalStateSchemaVersion = 4;
+    public const string StateHashAlgorithmId = "fnv1a64-canonical-json-v5";
     public const int MaximumScore = 2_000_000_000;
     public const int MaximumRestorableTick = int.MaxValue - RunReplay.MaximumSteps;
 
@@ -1099,6 +1099,28 @@ public sealed partial class SnakeRun
             }
 
             writer.WriteEndArray();
+            if (_nearMiss.RewardCooldownTicksRemaining > 0)
+            {
+                writer.WriteNumber(
+                    "nearMissRewardCooldownTicksRemaining",
+                    _nearMiss.RewardCooldownTicksRemaining);
+            }
+
+            if (_nearMiss.HasRecentEvents)
+            {
+                writer.WriteStartArray("nearMissRecentEvents");
+                foreach (var recent in _nearMiss.GetRecentEventRecords())
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("kind", (byte)recent.Kind);
+                    writer.WriteNumber("scoreBonus", recent.ScoreBonus);
+                    writer.WriteNumber("remainingTicks", recent.RemainingTicks);
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndObject();
         }
 
@@ -1269,15 +1291,27 @@ public sealed partial class SnakeRun
             return;
         }
 
-        var dx = food.X == head.X ? 0 : (head.X > food.X ? 1 : -1);
-        var dy = food.Y == head.Y ? 0 : (head.Y > food.Y ? 1 : -1);
-        var candidate = new GridPoint(food.X + dx, food.Y + dy);
+        var dx = ShortestWrappedAxisStep(food.X, head.X, _config.Width);
+        var dy = ShortestWrappedAxisStep(food.Y, head.Y, _config.Height);
+        var candidate = new GridPoint(food.X + dx, food.Y + dy).Wrap(_config.Width, _config.Height);
         if (IsCellBlockedForContent(candidate))
         {
             return;
         }
 
         Food = candidate;
+    }
+
+    private static int ShortestWrappedAxisStep(int from, int to, int size)
+    {
+        if (from == to)
+        {
+            return 0;
+        }
+
+        var forward = (to - from + size) % size;
+        var backward = size - forward;
+        return forward <= backward ? 1 : -1;
     }
 
     private bool IsCellBlockedForContent(GridPoint candidate) =>
@@ -1728,7 +1762,11 @@ public sealed partial class SnakeRun
                     continue;
                 }
 
-                var distance = Math.Abs(candidate.X - bait.X) + Math.Abs(candidate.Y - bait.Y);
+                var distance = GridPoint.WrapManhattanDistance(
+                    candidate,
+                    bait,
+                    _config.Width,
+                    _config.Height);
                 var weight = 1_000_000 / ((distance + 1) * (distance + 1));
                 if (weight < 1)
                 {

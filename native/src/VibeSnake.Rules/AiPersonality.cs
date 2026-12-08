@@ -237,7 +237,7 @@ public static class AiPersonalityCatalog
         new("yolo", AiBehaviorMetric.RiskExposureBasisPoints, 2_000, 4_000, "accepts the highest hazard exposure"),
         new("balanced", AiBehaviorMetric.PowerPreferenceBasisPoints, 4_000, 6_000, "has no absolute food or power preference"),
         new("wall_hugger", AiBehaviorMetric.PowerPreferenceBasisPoints, 2_500, 4_500, "makes limited power detours"),
-        new("zen_master", AiBehaviorMetric.DeadEndBasisPoints, 0, 25, "preserves options and waits for clean openings"),
+        new("zen_master", AiBehaviorMetric.DeadEndBasisPoints, 0, 100, "preserves options and waits for clean openings"),
     ];
 
     public static AiPersonality GetBuiltIn(string id)

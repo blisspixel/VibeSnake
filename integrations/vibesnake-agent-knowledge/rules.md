@@ -26,7 +26,7 @@ sources:
 ---
 # Authority
 
-The rules authority is `vibesnake-core@4`. The public observation schema is `vibesnake-agent-observation-v5`.
+The rules authority is `vibesnake-core@5`. The public observation schema is `vibesnake-agent-observation-v5`.
 This knowledge bundle is descriptive. The rules assembly, tool schemas, and verified replay remain authoritative.
 
 # Actions

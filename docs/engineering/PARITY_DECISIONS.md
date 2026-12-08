@@ -171,3 +171,16 @@ Under `GAME_DESIGN.md`, Gluttony preserves every food reward except body growth.
 Because the Python oracle is frozen and native behavior matches `GAME_DESIGN.md`, native rules stay authoritative and keep the exact normal-eat length bonus during Gluttony. Native-owned boundary tests pin pre-eat lengths 9, 10, 11, and 40 with and without Gluttony rather than modifying the frozen Python oracle.
 
 Player consequence: eating during Gluttony awards the exact score players expect from a normal eat without penalizing the length term.
+
+## PD-014: Wrap-aware Magnet/Bait and near-miss detector state advance rules to `vibesnake-core@5`
+
+Status: Resolved as a compatibility and correctness correction
+
+Two defects required a ruleset and canonical-state version bump:
+
+1. **Wrap-aware Magnet and Bait ([#57](https://github.com/blisspixel/VibeSnake/issues/57)):** `SnakeRun.ApplyMagnetPull` previously stepped food using raw coordinate signs and rejected edge crossings, pushing food away across a wrap boundary instead of pulling along the shortest wrapped path. `SnakeRun.SpawnFoodWithBaitWeights` similarly used non-wrapping Manhattan distance. Both now use shortest wrapped distance (`GridPoint.WrapManhattanDistance` and wrapped per-axis step). Body near-miss proximity remains unchanged pending V070-06 human evidence ([#61](https://github.com/blisspixel/VibeSnake/issues/61)).
+2. **Near-miss detector state in canonical state ([#58](https://github.com/blisspixel/VibeSnake/issues/58)):** `NearMissDetector._rewardCooldownTicksRemaining` and `_recentEvents` affect subsequent scored points and combo multipliers, but were omitted from canonical serialization and state hashes. Canonical state schema 4 (`fnv1a64-canonical-json-v5`) now serializes and validates optional `nearMissRewardCooldownTicksRemaining` and `nearMissRecentEvents` (omitted when zero/empty so fresh initial states stay minimal).
+
+Rules identity advances to `vibesnake-core@5`, canonical state advances to schema 4, and state hashes advance to `fnv1a64-canonical-json-v5`. The seven frozen Python-origin `@4` fixtures remain intact as historical oracle migration baselines (all 167 cases continue to execute and pass live against `SnakeRun`), while native-owned `@5` tests pin wrap-aware Magnet, wrap-aware Bait, and mid-run near-miss restore equivalence. Existing `vibesnake-core@4` replays remain intact and fail compatibility cleanly (`UnsupportedRulesVersion`) instead of being silently reinterpreted. The descriptive AI baseline (`config/balance_baseline_v1.json`) and locked Signal School route hashes are refreshed for `@5`.
+
+Player consequence: Magnet pulls food across screen edges instead of away from them, Bait pulls food spawns equally across wrapped edges, and mid-run restore preserves exact near-miss cooldown and multiplier state.

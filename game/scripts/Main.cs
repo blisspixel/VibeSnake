@@ -17660,7 +17660,7 @@ public partial class Main : Node2D
 
         var scoreIdentity = RunScoreIdentity.FromRun(SnakeRun.Create(99UL));
         var identityCaption = FormatScoreIdentityCaption(scoreIdentity);
-        if (!identityCaption.Contains("vibesnake-core@4", StringComparison.Ordinal)
+        if (!identityCaption.Contains("vibesnake-core@5", StringComparison.Ordinal)
             || !identityCaption.Contains("cfg ", StringComparison.Ordinal)
             || identityCaption.Length < 20)
         {

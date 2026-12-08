@@ -6,8 +6,8 @@ public sealed class RulesetIdentityTests
     public void Current_identity_is_explicit_and_stable()
     {
         Assert.Equal("vibesnake-core", RulesetIdentity.Current.Id);
-        Assert.Equal(4, RulesetIdentity.Current.Version);
-        Assert.Equal("vibesnake-core@4", RulesetIdentity.Current.ContractId);
+        Assert.Equal(5, RulesetIdentity.Current.Version);
+        Assert.Equal("vibesnake-core@5", RulesetIdentity.Current.ContractId);
         Assert.True(RulesetIdentity.Current.IsCurrent);
         Assert.Equal(RulesetIdentity.CurrentId, SnakeRun.RulesetId);
         Assert.Equal(RulesetIdentity.CurrentVersion, SnakeRun.RulesVersion);

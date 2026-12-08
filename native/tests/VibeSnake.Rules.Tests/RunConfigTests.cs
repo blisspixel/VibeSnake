@@ -106,7 +106,7 @@ public sealed class RunConfigTests
 
         Assert.Contains("\"algorithm\":\"sha256-canonical-runconfig-v3\"", json);
         Assert.Contains("\"rulesetId\":\"vibesnake-core\"", json);
-        Assert.Contains("\"rulesVersion\":4", json);
+        Assert.Contains("\"rulesVersion\":5", json);
         Assert.Contains("\"modeId\":\"vibe\"", json);
         Assert.Contains("\"modeVersion\":1", json);
         Assert.Contains("\"enableNearMiss\":true", json);

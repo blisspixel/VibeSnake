@@ -560,8 +560,8 @@ public sealed class RunReplayTests
                 ReplayCompatibilityCode.UnsupportedRuleset
             },
             {
+                "\"version\":5",
                 "\"version\":4",
-                "\"version\":3",
                 ReplayCompatibilityCode.UnsupportedRulesVersion
             },
             {
@@ -570,7 +570,7 @@ public sealed class RunReplayTests
                 ReplayCompatibilityCode.UnsupportedRandomAlgorithm
             },
             {
-                "\"stateHashAlgorithm\":\"fnv1a64-canonical-json-v4\"",
+                "\"stateHashAlgorithm\":\"fnv1a64-canonical-json-v5\"",
                 "\"stateHashAlgorithm\":\"unknown-state-hash\"",
                 ReplayCompatibilityCode.UnsupportedStateHashAlgorithm
             },

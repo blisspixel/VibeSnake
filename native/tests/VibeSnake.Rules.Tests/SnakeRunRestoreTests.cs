@@ -111,15 +111,17 @@ public sealed class SnakeRunRestoreTests
     }
 
     [Theory]
-    [InlineData("\"schemaVersion\":3", "\"schemaVersion\":2")]
-    [InlineData("\"schemaVersion\":3", "\"schemaVersion\":1")]
-    [InlineData("\"rulesVersion\":4", "\"rulesVersion\":3")]
+    [InlineData("\"schemaVersion\":4", "\"schemaVersion\":3")]
+    [InlineData("\"schemaVersion\":4", "\"schemaVersion\":2")]
+    [InlineData("\"schemaVersion\":4", "\"schemaVersion\":1")]
+    [InlineData("\"rulesVersion\":5", "\"rulesVersion\":4")]
+    [InlineData("\"rulesVersion\":5", "\"rulesVersion\":3")]
     [InlineData(
-        "\"fnv1a64-canonical-json-v4\"",
+        "\"fnv1a64-canonical-json-v5\"",
         "\"unsupported-hash\"")]
     [InlineData(
-        "\"fnv1a64-canonical-json-v4\"",
-        "\"fnv1a64-canonical-json-v3\"")]
+        "\"fnv1a64-canonical-json-v5\"",
+        "\"fnv1a64-canonical-json-v4\"")]
     [InlineData("\"pcg-xsh-rr-32-v1\"", "\"unsupported-rng\"")]
     public void Unsupported_contract_identifiers_are_rejected(
         string current,
@@ -418,6 +420,96 @@ public sealed class SnakeRunRestoreTests
             expectedSnapshot.DetachedObstacleTicksRemaining,
             actualSnapshot.DetachedObstacleTicksRemaining);
         Assert.Equal(expectedSnapshot.StateHash, actualSnapshot.StateHash);
+    }
+
+    [Fact]
+    public void Restored_run_preserves_near_miss_cooldown_and_recent_event_window()
+    {
+        var config = new RunConfig(
+            Width: 32,
+            Height: 20,
+            StarvationTicks: 600,
+            PowerSpawnIntervalTicks: 0,
+            EnableNearMiss: true,
+            EnableComboExpiredEvent: false);
+        var body = Enumerable.Range(0, 12).Select(x => new GridPoint(10 + x, 10)).ToArray();
+        var runA = SnakeRun.CreateForTesting(
+            config,
+            body,
+            Direction.Right,
+            new GridPoint(0, 0),
+            hungerTicksRemaining: 600);
+
+        // First U-turn triggers THREADING THE NEEDLE (+2) and starts 30-tick cooldown.
+        Direction[] firstTurn = [Direction.Right, Direction.Down, Direction.Left, Direction.Left];
+        foreach (var direction in firstTurn)
+        {
+            runA.QueueDirection(direction);
+            runA.Step();
+        }
+
+        Assert.Equal(2, runA.Score);
+        var serialized = runA.SerializeCanonicalState();
+        Assert.Contains("\"nearMissRewardCooldownTicksRemaining\":", serialized, StringComparison.Ordinal);
+        Assert.Contains("\"nearMissRecentEvents\":[", serialized, StringComparison.Ordinal);
+
+        var runB = SnakeRun.RestoreCanonicalState(serialized);
+        Assert.Equal(runA.ComputeStateHash(), runB.ComputeStateHash());
+
+        // Second U-turn inside the cooldown window must behave identically on both runs.
+        Direction[] secondTurn = [Direction.Left, Direction.Down, Direction.Right, Direction.Right];
+        foreach (var direction in secondTurn)
+        {
+            runA.QueueDirection(direction);
+            runB.QueueDirection(direction);
+            var stepA = runA.Step();
+            var stepB = runB.Step();
+            Assert.Equal(stepA.StateHash, stepB.StateHash);
+            Assert.Equal(stepA.OrderedEvents, stepB.OrderedEvents);
+        }
+
+        Assert.Equal(2, runA.Score);
+        Assert.Equal(2, runB.Score);
+        Assert.Equal(runA.ComputeStateHash(), runB.ComputeStateHash());
+    }
+
+    [Fact]
+    public void Restore_rejects_invalid_or_inconsistent_near_miss_state()
+    {
+        var nearMissDisabled = SnakeRun.Create(
+            804UL,
+            RunModeCatalog.CreateConfig(RunModeCatalog.Classic)).SerializeCanonicalState();
+        AssertInvalid(nearMissDisabled.Insert(
+            nearMissDisabled.Length - 1,
+            ",\"nearMissRewardCooldownTicksRemaining\":5"));
+        AssertInvalid(nearMissDisabled.Insert(
+            nearMissDisabled.Length - 1,
+            ",\"nearMissRecentEvents\":[{\"kind\":1,\"scoreBonus\":2,\"remainingTicks\":10}]"));
+
+        var enabled = SnakeRun.Create(
+            805UL,
+            RunModeCatalog.CreateConfig(RunModeCatalog.Vibe)).SerializeCanonicalState();
+        AssertInvalid(enabled.Insert(
+            enabled.Length - 1,
+            ",\"nearMissRewardCooldownTicksRemaining\":0"));
+        AssertInvalid(enabled.Insert(
+            enabled.Length - 1,
+            $",\"nearMissRewardCooldownTicksRemaining\":{NearMissDetector.DefaultCooldownTicks + 1}"));
+        AssertInvalid(enabled.Insert(
+            enabled.Length - 1,
+            ",\"nearMissRecentEvents\":[]"));
+        AssertInvalid(enabled.Insert(
+            enabled.Length - 1,
+            ",\"nearMissRecentEvents\":123"));
+        AssertInvalid(enabled.Insert(
+            enabled.Length - 1,
+            ",\"nearMissRecentEvents\":[{\"kind\":0,\"scoreBonus\":1,\"remainingTicks\":10}]"));
+        AssertInvalid(enabled.Insert(
+            enabled.Length - 1,
+            ",\"nearMissRecentEvents\":[{\"kind\":1,\"scoreBonus\":0,\"remainingTicks\":10}]"));
+        AssertInvalid(enabled.Insert(
+            enabled.Length - 1,
+            $",\"nearMissRecentEvents\":[{{\"kind\":1,\"scoreBonus\":2,\"remainingTicks\":{NearMissDetector.DefaultEventTimeoutTicks + 1}}}]"));
     }
 
     private static string ReplaceOnce(
