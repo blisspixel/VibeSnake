@@ -132,4 +132,81 @@ public sealed class AdaptiveDifficultyPolicyTests
                     AdaptivePolicyId = AdaptiveDifficultyPolicy.CurrentPolicyId,
                 }));
     }
+
+    [Fact]
+    public void Default_vibe_config_pins_non_binding_combo_ceiling_and_warning_band_guards()
+    {
+        var config = RunModeCatalog.CreateConfig(RunModeCatalog.Vibe);
+        var visited = new HashSet<(int Hunger, int TicksSinceFood, int Combo, int TickMod4)>();
+        var queue = new Queue<(int Hunger, int TicksSinceFood, int Combo, int TickMod4)>();
+        var start = (config.StarvationTicks, 0, 0, 0);
+        visited.Add(start);
+        queue.Enqueue(start);
+
+        var minHungerAtPressureCombo = int.MaxValue;
+        var sawWarningBandWithPositiveCombo = false;
+        var sawSupportState = false;
+        var sawPressureState = false;
+
+        while (queue.Count > 0)
+        {
+            var state = queue.Dequeue();
+            var (hunger, ticksSinceFood, combo, tickMod4) = state;
+            if (combo >= AdaptiveDifficultyPolicy.PressureComboThreshold)
+            {
+                minHungerAtPressureCombo = Math.Min(minHungerAtPressureCombo, hunger);
+            }
+
+            if (hunger <= config.StarvationWarningTicks && combo > 0)
+            {
+                sawWarningBandWithPositiveCombo = true;
+            }
+
+            var nextTicksSinceFood = Math.Min(ticksSinceFood + 1, config.ComboWindowTicks + 1);
+            var comboAfterExpiry = nextTicksSinceFood > config.ComboWindowTicks ? 0 : combo;
+            var nextTickMod4 = (tickMod4 + 1) % 4;
+
+            // Non-eat transition.
+            var decision = AdaptiveDifficultyPolicy.Evaluate(
+                config,
+                tickMod4,
+                comboAfterExpiry,
+                hunger);
+            if (decision.State == AdaptiveDifficultyState.Support)
+            {
+                sawSupportState = true;
+                Assert.Equal(0, comboAfterExpiry);
+            }
+
+            if (decision.State == AdaptiveDifficultyState.Pressure)
+            {
+                sawPressureState = true;
+                Assert.True(hunger > config.StarvationWarningTicks);
+            }
+
+            var nextHunger = hunger - decision.HungerDrainTicks;
+            if (nextHunger > 0)
+            {
+                var nonEat = (nextHunger, nextTicksSinceFood, comboAfterExpiry, nextTickMod4);
+                if (visited.Add(nonEat))
+                {
+                    queue.Enqueue(nonEat);
+                }
+            }
+
+            // Eat transition (over-approximates real play by allowing food on any step).
+            var eatCombo = Math.Min(comboAfterExpiry + 1, AdaptiveDifficultyPolicy.PressureComboThreshold);
+            var eatState = (config.StarvationTicks, 0, eatCombo, nextTickMod4);
+            if (visited.Add(eatState))
+            {
+                queue.Enqueue(eatState);
+            }
+        }
+
+        Assert.True(sawSupportState);
+        Assert.True(sawPressureState);
+        Assert.False(sawWarningBandWithPositiveCombo);
+        Assert.Equal(525, minHungerAtPressureCombo);
+        Assert.True(minHungerAtPressureCombo > config.StarvationWarningTicks);
+    }
 }

@@ -518,6 +518,61 @@ public sealed class ReplayStoreTests
     }
 
     [Fact]
+    public void Browser_classifies_work_limit_exceeded_as_incompatible_not_modified()
+    {
+        using var temporary = new TemporaryDirectory("replay work limit badge");
+        var store = new ReplayStore(temporary.Path);
+        var config = new RunConfig(
+            Width: 4_096,
+            Height: 64,
+            StarvationTicks: RunConfig.MaximumConfiguredTicks,
+            PowerSpawnIntervalTicks: 0);
+        var path = Enumerable
+            .Range(0, config.Height)
+            .SelectMany(y => Enumerable
+                .Range(0, config.Width)
+                .Select(offset => new GridPoint(
+                    y % 2 == 0 ? offset : config.Width - 1 - offset,
+                    y)))
+            .ToArray();
+        const int bodyLength = 20_000;
+        const int stepCount = 1_000;
+        var initial = SnakeRun.CreateForTesting(
+            config,
+            path.Take(bodyLength),
+            Direction.Right,
+            path[bodyLength + stepCount],
+            hungerTicksRemaining: config.StarvationTicks);
+        var initialHash = initial.ComputeStateHash();
+        var overBudget = RunReplay.CreateForTesting(
+            initial.SerializeCanonicalState(),
+            Enumerable
+                .Range(1, stepCount)
+                .Select(step => new ReplayStep(step, [])),
+            stepCount,
+            [
+                new ReplayCheckpoint(0, initialHash),
+                new ReplayCheckpoint(stepCount, initialHash),
+            ],
+            new ReplayOutcome(
+                stepCount,
+                stepCount,
+                RunStatus.Running,
+                DeathCause.None,
+                0,
+                initialHash));
+
+        Directory.CreateDirectory(store.ReplayDirectory);
+        WriteGeneratedReplay(store, 0, overBudget.Serialize());
+
+        var browse = store.BrowseStored();
+        Assert.True(browse.IsSuccess, browse.Message);
+        var entry = Assert.Single(browse.Replays);
+        Assert.Equal(ReplayBrowserState.Incompatible, entry.State);
+        Assert.Equal(nameof(ReplayVerificationCode.WorkLimitExceeded), entry.StatusCode);
+    }
+
+    [Fact]
     public void Browser_and_id_load_report_empty_invalid_missing_and_capacity_failures()
     {
         using var temporary = new TemporaryDirectory("replay browser boundaries");

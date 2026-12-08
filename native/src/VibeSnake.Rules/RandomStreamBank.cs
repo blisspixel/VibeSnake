@@ -18,7 +18,7 @@ public enum RandomStreamKind : byte
 /// </summary>
 public sealed class RandomStreamBank
 {
-    // Odd sequence IDs keep PCG increments valid for every stream.
+    // Pcg32 derives an odd increment from any sequence ID; these IDs only need to be distinct.
     private const ulong GameplaySequence = 54UL;
     private const ulong AiSequence = 97UL;
     private const ulong CosmeticSequence = 141UL;
@@ -64,10 +64,11 @@ public sealed class RandomStreamBank
     };
 
     /// <summary>
-    /// Non-gameplay streams must not share the same first draw as gameplay when
-    /// advanced independently from the same master seed.
+    /// Checks that the first draw of each non-gameplay stream differs from the
+    /// gameplay stream's first draw for the same master seed. This verifies
+    /// distinct stream wiring rather than statistical independence.
     /// </summary>
-    public static bool NonGameplayStreamsAreIndependent(ulong masterSeed)
+    public static bool FirstDrawsDifferFromGameplay(ulong masterSeed)
     {
         var bank = new RandomStreamBank(masterSeed);
         var gameplay = bank.Gameplay.NextUInt();

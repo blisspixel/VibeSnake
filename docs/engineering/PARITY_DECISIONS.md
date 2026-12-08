@@ -161,3 +161,13 @@ Power occupancy already excluded the snake, detached obstacles, food, and the im
 The `vibe@1` product factory enables the placement rule; Classic remains power-free. This is a native-only post-port extension, so no shared Python trace was regenerated and `vibesnake-core@4` compatibility fixtures continue to use the default-off path. Replay verification charges one extra full-grid occupancy pass when the flag is on because a missed preferred set still performs the fallback scan.
 
 Player consequence: collecting a Vibe power is a detour from the current food geodesic, not a reward for staying on the shortest route.
+
+## PD-013: Gluttony preserves the normal post-eat length bonus in native rules
+
+Status: Resolved as a frozen Python oracle divergence
+
+Under `GAME_DESIGN.md`, Gluttony preserves every food reward except body growth. In `VibeSnake.Rules` (`SnakeRun.Step`), the new head is appended before `CalculateFoodPoints(_body.Count)` runs and the Gluttony tail is removed afterwards, so a Gluttony eat awards the exact same length bonus as a normal eat (using pre-eat length + 1). The frozen Python oracle (`src/vibesnake/core/game_state.py`) calls `snake.move(grow=False)` before reading `len(self.snake.body)`, using pre-eat length instead. The shared dual-runtime fixture `remaining_powers_rules_v1.json` (`gluttony-eat-without-growth`) uses a two-cell snake, below the length-10 bonus threshold, so the two runtimes agree there.
+
+Because the Python oracle is frozen and native behavior matches `GAME_DESIGN.md`, native rules stay authoritative and keep the exact normal-eat length bonus during Gluttony. Native-owned boundary tests pin pre-eat lengths 9, 10, 11, and 40 with and without Gluttony rather than modifying the frozen Python oracle.
+
+Player consequence: eating during Gluttony awards the exact score players expect from a normal eat without penalizing the length term.

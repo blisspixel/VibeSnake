@@ -4,6 +4,13 @@ Notable player-facing and engineering changes are recorded here. The project is 
 
 ## Unreleased
 
+- Derive normal human run seeds from local OS entropy (`RandomNumberGenerator.Fill`) at run start and restart while keeping fixed-seed challenges, ghosts, Broadcast Tour, and practice deterministic ([#54](https://github.com/blisspixel/VibeSnake/issues/54)).
+- Add native Gluttony length-bonus boundary tests (pre-eat lengths 9, 10, 11, and 40) and record the frozen Python oracle difference in `PARITY_DECISIONS.md` (`PD-013`) ([#55](https://github.com/blisspixel/VibeSnake/issues/55)).
+- Align `POWERUPS.md` and `PLAYER_GUIDE.md` with exact native rules for Slow-Mo (120 steps / 12 s), Boost (80 steps / 2 s), Magnet per-step axis movement, the flat 5-point speed bonus, and post-eat combo multiplier indexing ([#56](https://github.com/blisspixel/VibeSnake/issues/56)).
+- Document and pin the effective default-config adaptive policy reachability bounds in `GAME_DESIGN.md`, `AdaptiveDifficultyPolicy`, and unit tests ([#59](https://github.com/blisspixel/VibeSnake/issues/59)).
+- Document the replay verification work-budget envelope in `REPLAYS.md`, correct the shrinking-body preflight bound and comment in `RunReplay.Verify`, and badge `WorkLimitExceeded` as `Incompatible` rather than `Modified` in `ReplayStore.BrowseStored` ([#60](https://github.com/blisspixel/VibeSnake/issues/60)).
+- Eliminate the 3-candidate chaos pick bias in `AiPersonalityController.SelectDecision` (`NextInt(12)`), rename `RandomStreamBank.FirstDrawsDifferFromGameplay`, clarify `RandomStreamBank` and `RulesCadenceClock` comments, and refresh AI qualification digests ([#62](https://github.com/blisspixel/VibeSnake/issues/62)).
+
 - Advance Agent Host to `0.18.5` for [#48](https://github.com/blisspixel/VibeSnake/issues/48), [#49](https://github.com/blisspixel/VibeSnake/issues/49), [#50](https://github.com/blisspixel/VibeSnake/issues/50), and [#51](https://github.com/blisspixel/VibeSnake/issues/51): live style progress advances to `vibesnake-agent-style-progress-v4` (style catalog v4) with closed `feasibility` (`open` or `unreachable_under_step_cap`) on step-bounded `at_least` count criteria, style/mode mismatch refusals name the supported modes, `vibesnake://agent/styles`, the received `modeId`, and `No match was started.` cleanly, and legacy `initialize` rejections echo the client's requested protocol version, list `supported: ["2026-07-28"]`, and include `server/discover` guidance.
 
 - Advance the exact .NET LTS SDK pin to 10.0.404 and pin hosted Ubuntu CI, interoperability-drift, and source-release workflows to `ubuntu-26.04` for [#53](https://github.com/blisspixel/VibeSnake/issues/53).

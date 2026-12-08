@@ -330,6 +330,9 @@ public sealed partial class ReplayStore
 
             var state = loaded.Code switch
             {
+                ReplayLoadCode.VerificationFailed
+                    when loaded.Verification?.Code == ReplayVerificationCode.WorkLimitExceeded =>
+                    ReplayBrowserState.Incompatible,
                 ReplayLoadCode.VerificationFailed => ReplayBrowserState.Modified,
                 ReplayLoadCode.Incompatible
                     when loaded.Compatibility?.Code == ReplayCompatibilityCode.IntegrityMismatch =>

@@ -156,7 +156,9 @@ public sealed class AiPersonalityController
         // runs therefore compare the same random samples even when traits differ.
         var targetRoll = _random.NextInt(100);
         var chaosRoll = _random.NextInt(100);
-        var chaosChoice = _random.NextInt(Directions.Length);
+        // Draw from 12 (divisible by 1, 2, and 3) so chaos selection is uniform
+        // across every legal candidate count while keeping the fixed RNG budget.
+        var chaosChoice = _random.NextInt(12);
         var tieBreakers = Directions.ToDictionary(
             direction => direction,
             _ => _random.NextInt(17));
