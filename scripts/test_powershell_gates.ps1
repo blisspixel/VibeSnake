@@ -750,7 +750,8 @@ try {
         "pattern: vibesnake-*-manifest",
         "dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj",
         "--configuration Release --no-restore -- release-matrix release-matrix",
-        '"${{ github.sha }}" "$build_mode" TestResults/release-matrix/release_matrix.json',
+        "COMMIT_SHA: `${{ github.sha }}",
+        '"${COMMIT_SHA}" "$build_mode" TestResults/release-matrix/release_matrix.json',
         "name: vibesnake-release-matrix"
     )) {
         if (-not $releaseMatrixJob.Contains($requiredMatrixFragment, [StringComparison]::Ordinal)) {
@@ -769,7 +770,7 @@ try {
         "attestations: write",
         "artifact-metadata: write",
         "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6",
-        "github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')"
+        "(github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || startsWith(github.ref, 'refs/tags/')"
     )) {
         if (-not $attestationJob.Contains($requiredAttestationFragment, [StringComparison]::Ordinal)) {
             throw "Separated provenance job is missing: $requiredAttestationFragment"
@@ -803,8 +804,10 @@ try {
         "preview-provenance",
         "preview-radio",
         "preview-matrix/release_matrix.json",
-        '"${{ github.ref_name }}"',
-        '"${{ github.sha }}"',
+        "RELEASE_TAG: `${{ github.ref_name }}",
+        "COMMIT_SHA: `${{ github.sha }}",
+        '"${RELEASE_TAG}"',
+        '"${COMMIT_SHA}"',
         "dist/native-alpha",
         "name: vibesnake-approved-radio-pack",
         "name: vibesnake-native-alpha"

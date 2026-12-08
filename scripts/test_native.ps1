@@ -99,7 +99,7 @@ try {
         ($balanceEvidence.schemaVersion -ne 1) -or
         (-not $balanceEvidence.passed) -or
         ($balanceEvidence.configHashAlgorithm -ne "sha256-canonical-runconfig-v3") -or
-        ($balanceEvidence.stateHashAlgorithm -ne "fnv1a64-canonical-json-v4") -or
+        ($balanceEvidence.stateHashAlgorithm -ne "fnv1a64-canonical-json-v5") -or
         ($balanceEvidence.seedCorpusKind -ne "vibesnake-qa-seed-corpora-v1") -or
         ($balanceEvidence.seedCorpusSchemaVersion -ne 1) -or
         ($balanceEvidence.seedCorpusSha256 -notmatch "^[0-9a-f]{64}$") -or
@@ -328,7 +328,7 @@ try {
         $baselineEvidence.humanTargetRangesEstablished -or
         (@($baselineEvidence.humanTargetRanges).Count -ne 0) -or
         ($baselineEvidence.configHashAlgorithm -ne "sha256-canonical-runconfig-v3") -or
-        ($baselineEvidence.stateHashAlgorithm -ne "fnv1a64-canonical-json-v4") -or
+        ($baselineEvidence.stateHashAlgorithm -ne "fnv1a64-canonical-json-v5") -or
         ($baselineEvidence.seedCorpusKind -ne "vibesnake-balance-baseline-seeds-v1") -or
         ($baselineEvidence.seedCorpusSha256 -notmatch "^[0-9a-f]{64}$") -or
         (-not $baselineEvidence.seedCorpusReviewed) -or

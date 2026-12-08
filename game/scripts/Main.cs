@@ -71,6 +71,7 @@ public partial class Main : Node2D
     private int _mainMenuCursor;
     private SnakeRun? _run;
     private readonly VibeLevelDirector _vibeLevelDirector = new();
+    private readonly RunEffectsDirector _runEffects = new();
     private int _selectedRunModeIndex = 1;
     private ulong? _lastLocalRunSeed;
     private bool _paused;
@@ -2252,6 +2253,16 @@ public partial class Main : Node2D
         }
 
         AdvanceFeedback(result.OrderedEvents, _run.ComboCount);
+        _runEffects.ObserveStep(
+            before,
+            after,
+            result.OrderedEvents,
+            _vibeLevelDirector.CurrentLevel,
+            AccessibilityPresentationPolicy.FromSettings(_shellSettings),
+            ActiveShellPalette,
+            _shellSettings.MasterMuted,
+            CellSize,
+            HudHeight);
         CaptureBaitConversion(before, after, result.OrderedEvents);
 
         if (_run.Status != RunStatus.Running)
@@ -2450,8 +2461,16 @@ public partial class Main : Node2D
 
     public override void _Process(double delta)
     {
-        _ = delta;
         var nowMilliseconds = Time.GetTicksMsec();
+        if (_screenState is ScreenState.Running or ScreenState.Ended && !_paused && !_pausedByFocusLoss)
+        {
+            var hadEffects = _runEffects.HasActiveVisuals;
+            _runEffects.Update((float)delta, AccessibilityPresentationPolicy.FromSettings(_shellSettings));
+            if (hadEffects || _runEffects.HasActiveVisuals)
+            {
+                QueueRedraw();
+            }
+        }
 #if AGENT_ARENA_PREVIEW
         PollAgentViewer(nowMilliseconds);
         CheckAgentViewerSmokeTimeout(nowMilliseconds);
@@ -3624,7 +3643,7 @@ public partial class Main : Node2D
         }
     }
 
-    private void PlayCue(AudioCue cue)
+    private void PlayCue(AudioCue cue, float pitchScale = 1.0f)
     {
         // Bus gains (Master + SFX/UI) already apply mute and volume. Keep the
         // stream player at full linear gain so levels are not attenuated twice.
@@ -3653,7 +3672,7 @@ public partial class Main : Node2D
             }
         }
 
-        if (!_cuePlayer.TryPlayCue(cue, volumeLinear: 1.0f, out var failureReason))
+        if (!_cuePlayer.TryPlayCue(cue, volumeLinear: 1.0f, out var failureReason, pitchScale))
         {
             NoteAudioFailure(nowMilliseconds, failureReason);
             return;
@@ -4379,6 +4398,7 @@ public partial class Main : Node2D
         _comboPulseTicksRemaining = 0;
         ResetRunHudMessages();
         _vibeLevelDirector.Reset();
+        _runEffects.Reset();
         _broadcastPolicy.ResetRun();
         _broadcastCaption = null;
         _broadcastTicksRemaining = 0;
@@ -4594,6 +4614,7 @@ public partial class Main : Node2D
         _comboPulseTicksRemaining = 0;
         ResetRunHudMessages();
         _vibeLevelDirector.Reset();
+        _runEffects.Reset();
         _broadcastPolicy.ResetRun();
         _broadcastCaption = null;
         _broadcastTicksRemaining = 0;
@@ -4614,6 +4635,11 @@ public partial class Main : Node2D
         ShellTransitions.EnsureTransition(from, to);
         _replayNavigationGeneration = checked(_replayNavigationGeneration + 1);
         _queuedReplayNavigationOperation = null;
+        if (target is not ScreenState.Running and not ScreenState.Ended)
+        {
+            _runEffects.Reset();
+        }
+
         _screenState = target;
         _paused = false;
     }
@@ -7516,6 +7542,13 @@ public partial class Main : Node2D
                 _shellSettings.HighContrast,
                 selected,
                 (MainMenuItem)index == MainMenuItem.Quit);
+            if (selected && !_shellSettings.HighContrast)
+            {
+                var wash = row.Rule;
+                wash.A = 0.08f;
+                DrawRect(bounds, wash);
+            }
+
             var divider = row.Rule;
             divider.A = selected ? 0.72f : 0.28f;
             DrawLine(
@@ -7533,10 +7566,13 @@ public partial class Main : Node2D
             var keyBounds = new Rect2(
                 bounds.Position + new Vector2(22.0f, 4.0f),
                 new Vector2(78.0f, 27.0f));
+            var keyBorder = row.Key;
+            keyBorder.A = selected ? 0.65f : 0.28f;
+            DrawRect(keyBounds, keyBorder, filled: false, width: 1.0f);
             var hintPrompt = ResolveMainMenuHintPrompt(index);
             var hint = InputPromptGlyphs.DescribeToken(hintPrompt.Token, hintPrompt.Family).Label;
             var (hintFontSize, fittedHint) = ResolveFittedLabel(
-                hint, ScaledFontSize(12), 8, keyBounds.Size.X);
+                hint, ScaledFontSize(12), 8, keyBounds.Size.X - 6.0f);
             DrawCenteredInRect(
                 fittedHint,
                 keyBounds,
@@ -7544,37 +7580,52 @@ public partial class Main : Node2D
                 row.Key);
 
             var label = Localize(MainMenuCopyIds[index]).ToUpperInvariant();
-            if ((MainMenuItem)index == MainMenuItem.Start)
-            {
-                label += "    < " + SelectedRunMode.DisplayName.ToUpperInvariant() + " >";
-            }
-
             DrawLabel(
                 ShellFocusPresentation.SelectionPrefix(selected) + label,
                 bounds.Position + new Vector2(122.0f, 24.0f),
                 ScaledFontSize(17),
                 row.Label);
+            if ((MainMenuItem)index == MainMenuItem.Start)
+            {
+                var modeBadgeBounds = new Rect2(
+                    bounds.End.X - 156.0f,
+                    bounds.Position.Y + 5.0f,
+                    142.0f,
+                    25.0f);
+                var badgeFill = ActiveShellPalette.CanvasBackground;
+                badgeFill.A = 0.85f;
+                DrawRect(modeBadgeBounds, badgeFill);
+                var badgeBorder = selected ? palette.GoldText : row.Rule;
+                badgeBorder.A = selected ? 0.85f : 0.45f;
+                DrawRect(modeBadgeBounds, badgeBorder, filled: false, width: 1.5f);
+                var modeBadgeText = "< " + SelectedRunMode.DisplayName.ToUpperInvariant() + " >";
+                DrawCenteredInRect(
+                    modeBadgeText,
+                    modeBadgeBounds,
+                    ScaledFontSize(12),
+                    selected ? palette.GoldText : row.Label);
+            }
         }
 
         DrawCenteredLabel(
             PresentedRadioCompactLine(),
-            624.0f,
+            618.0f,
             ScaledFontSize(13),
             palette.GoldText);
         var browse = AchievementsBrowseReport.FromUnlocks(_achievements.UnlockedIds);
         DrawCenteredLabel(
             _onboardingPersistenceWarning ?? browse.FormatSummaryLine(),
-            650.0f,
+            642.0f,
             ScaledFontSize(12),
             _onboardingPersistenceWarning is null ? palette.MutedGoldText : palette.WarningText);
         DrawCenteredLabel(
             MainMenuNavigationHint(),
-            670.0f,
+            664.0f,
             ScaledFontSize(11),
             SecondaryTextColor());
         DrawCenteredLabel(
             MainMenuUtilityHint(),
-            692.0f,
+            684.0f,
             ScaledFontSize(11),
             SecondaryTextColor());
     }
@@ -8694,9 +8745,13 @@ public partial class Main : Node2D
                 secondary);
         }
 
-        DrawRect(
-            new Rect2(420.0f, 192.0f, 330.0f, 328.0f),
-            new Color(0.02f, 0.018f, 0.055f, 0.55f));
+        var detailBounds = new Rect2(420.0f, 192.0f, 330.0f, 328.0f);
+        var detailSurface = ActiveShellPalette.CanvasBackground;
+        detailSurface.A = 0.92f;
+        DrawRect(detailBounds, detailSurface);
+        var detailBorder = ActiveShellPalette.SecondaryText;
+        detailBorder.A = 0.45f;
+        DrawRect(detailBounds, detailBorder, filled: false, width: 1.5f);
         DrawLabel(
             selectedCosmetic.Name.ToUpperInvariant(),
             new Vector2(444.0f, 232.0f),
@@ -8732,25 +8787,35 @@ public partial class Main : Node2D
             new Vector2(444.0f, 318.0f),
             ScaledFontSize(13),
             ActiveShellPalette.GoldText);
-        string[] attributes =
+        (string Key, string Value)[] attributes =
         [
-            $"PATTERN     {selectedCosmetic.PatternId}",
-            $"EYES        {selectedCosmetic.EyeId}",
-            $"ACCESSORY   {selectedCosmetic.AccessoryId}",
-            $"TRAIL       {selectedCosmetic.TrailId}  {selectedCosmetic.TrailOpacityPercent}%",
-            $"HEAD        {selectedCosmetic.HeadMarker}",
+            ("PATTERN", selectedCosmetic.PatternId.ToUpperInvariant()),
+            ("EYES", selectedCosmetic.EyeId.ToUpperInvariant()),
+            ("ACCESSORY", selectedCosmetic.AccessoryId.ToUpperInvariant()),
+            ("TRAIL", $"{selectedCosmetic.TrailId.ToUpperInvariant()} {selectedCosmetic.TrailOpacityPercent}%"),
+            ("HEAD", FormatHeadMarkerLabel(selectedCosmetic.HeadMarker)),
         ];
         for (var index = 0; index < attributes.Length; index++)
         {
+            var rowY = 354.0f + (index * 30.0f);
             DrawLabel(
-                attributes[index].ToUpperInvariant(),
-                new Vector2(444.0f, 354.0f + (index * 30.0f)),
-                ScaledFontSize(13),
-                index == 0 ? ActiveShellPalette.BodyText : SecondaryTextColor());
+                attributes[index].Key,
+                new Vector2(444.0f, rowY),
+                ScaledFontSize(12),
+                SecondaryTextColor());
+            DrawFittedLabel(
+                attributes[index].Value,
+                new Vector2(560.0f, rowY),
+                preferredFontSize: ScaledFontSize(13),
+                minimumFontSize: ScaledFontSize(10),
+                maximumWidth: 170.0f,
+                color: index == 0 ? ActiveShellPalette.BodyText : ActiveShellPalette.PrimaryText);
         }
 
         var previewBounds = new Rect2(780.0f, 192.0f, 450.0f, 328.0f);
-        DrawRect(previewBounds, new Color(0.018f, 0.05f, 0.052f, 0.96f));
+        var previewSurface = ActiveShellPalette.CanvasBackground;
+        previewSurface.A = 0.96f;
+        DrawRect(previewBounds, previewSurface);
         DrawRect(previewBounds, ActiveShellPalette.SecondaryText, filled: false, width: 2.0f);
         var previewGrid = ActiveShellPalette.SecondaryText;
         previewGrid.A = 0.12f;
@@ -8778,15 +8843,16 @@ public partial class Main : Node2D
             new Vector2(806.0f, 228.0f),
             ScaledFontSize(13),
             ActiveShellPalette.MutedGoldText);
-        DrawCosmeticPreview(selectedCosmetic, new Vector2(816.0f, 344.0f), 58.0f);
+        DrawCosmeticPreview(selectedCosmetic, new Vector2(854.0f, 346.0f), 54.0f);
 
         if (!string.IsNullOrWhiteSpace(_cosmeticStatusCaption))
         {
+            var isLockedNotice = !_progression.IsCosmeticSetUnlocked(selectedCosmetic.Id);
             DrawLabel(
                 _cosmeticStatusCaption,
                 new Vector2(46.0f, 566.0f),
                 ScaledFontSize(13),
-                ActiveShellPalette.WarningText);
+                isLockedNotice ? ActiveShellPalette.WarningText : ActiveShellPalette.AccentText);
         }
 
         DrawLabel(
@@ -8883,7 +8949,8 @@ public partial class Main : Node2D
         CosmeticSetDefinition cosmetic,
         int bodyIndex,
         bool isHead,
-        Color baseColor)
+        Color baseColor,
+        RulesDirection heading = RulesDirection.Right)
     {
         DrawRect(bounds, baseColor);
         var highlight = isHead
@@ -8970,15 +9037,55 @@ public partial class Main : Node2D
             var eye = ActiveShellPalette.CanvasBackground;
             if (cosmetic.EyeId == "visor")
             {
-                DrawRect(CosmeticSubPixel(bounds, 2, 1), eye);
-                DrawRect(CosmeticSubPixel(bounds, 3, 1), eye);
-                DrawRect(CosmeticSubPixel(bounds, 2, 2), eye);
-                DrawRect(CosmeticSubPixel(bounds, 3, 2), eye);
+                switch (heading)
+                {
+                    case RulesDirection.Up:
+                        DrawRect(CosmeticSubPixel(bounds, 1, 0), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 2, 0), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 1, 1), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 2, 1), eye);
+                        break;
+                    case RulesDirection.Down:
+                        DrawRect(CosmeticSubPixel(bounds, 1, 2), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 2, 2), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 1, 3), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 2, 3), eye);
+                        break;
+                    case RulesDirection.Left:
+                        DrawRect(CosmeticSubPixel(bounds, 0, 1), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 1, 1), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 0, 2), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 1, 2), eye);
+                        break;
+                    default:
+                        DrawRect(CosmeticSubPixel(bounds, 2, 1), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 3, 1), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 2, 2), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 3, 2), eye);
+                        break;
+                }
             }
             else
             {
-                DrawRect(CosmeticSubPixel(bounds, 3, 1), eye);
-                DrawRect(CosmeticSubPixel(bounds, 3, 2), eye);
+                switch (heading)
+                {
+                    case RulesDirection.Up:
+                        DrawRect(CosmeticSubPixel(bounds, 1, 0), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 2, 0), eye);
+                        break;
+                    case RulesDirection.Down:
+                        DrawRect(CosmeticSubPixel(bounds, 1, 3), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 2, 3), eye);
+                        break;
+                    case RulesDirection.Left:
+                        DrawRect(CosmeticSubPixel(bounds, 0, 1), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 0, 2), eye);
+                        break;
+                    default:
+                        DrawRect(CosmeticSubPixel(bounds, 3, 1), eye);
+                        DrawRect(CosmeticSubPixel(bounds, 3, 2), eye);
+                        break;
+                }
             }
         }
 
@@ -10345,12 +10452,15 @@ public partial class Main : Node2D
             || spectator.IsComplete
             || (_spectatorControlsVisibleUntilMilliseconds is { } controlsDeadline
                 && Time.GetTicksMsec() < controlsDeadline);
-        var panelTop = showControls ? 654.0f : 674.0f;
-        var titleBaseline = panelTop + 17.0f;
-        var detailBaseline = panelTop + 36.0f;
+        var panelTop = showControls ? 648.0f : 670.0f;
+        var titleBaseline = panelTop + 18.0f;
+        var detailBaseline = panelTop + 38.0f;
         var panel = ActiveShellPalette.CanvasBackground;
-        panel.A = 0.88f;
+        panel.A = 0.90f;
         DrawRect(new Rect2(20.0f, panelTop, 1240.0f, 718.0f - panelTop), panel);
+        var panelRule = ActiveShellPalette.SecondaryText;
+        panelRule.A = 0.45f;
+        DrawLine(new Vector2(20.0f, panelTop), new Vector2(1260.0f, panelTop), panelRule, 1.0f);
         var record = _spectatorLeague.StandingFor(spectator.ViewedPersonalityId).BestScore;
         var vibe = VibeLevelDirector.Definitions
             .Last(definition =>
@@ -10361,52 +10471,62 @@ public partial class Main : Node2D
             ? $"{overlay.TargetKind.ToString().ToUpperInvariant()} {point.X},{point.Y}"
             : "NONE";
         var resources = DescribeSpectatorResources(overlay.SurvivalResources);
-        DrawLabel(
+        DrawFittedLabel(
             Localize(
                 "spectator.overlay.channel",
                 ShellTextArgument.From("channel", overlay.PersonalityName),
                 ShellTextArgument.From("rival", overlay.RivalName),
                 ShellTextArgument.From("station", overlay.StationAffinity),
                 ShellTextArgument.From("shed", overlay.ShedId)),
-            new Vector2(38.0f, titleBaseline),
-            ScaledFontSize(12),
-            ActiveShellPalette.GoldText);
-        DrawLabel(
+            new Vector2(36.0f, titleBaseline),
+            preferredFontSize: ScaledFontSize(13),
+            minimumFontSize: ScaledFontSize(11),
+            maximumWidth: 870.0f,
+            color: ActiveShellPalette.GoldText);
+        DrawFittedLabel(
             Localize(
                 "spectator.overlay.target",
                 ShellTextArgument.From("target", target),
                 ShellTextArgument.From("risk", overlay.RiskBand.ToString().ToUpperInvariant()),
                 ShellTextArgument.From("vibe", overlay.VibeLevelId)),
-            new Vector2(38.0f, detailBaseline),
-            ScaledFontSize(10),
-            ActiveShellPalette.BodyText);
-        DrawLabel(
+            new Vector2(36.0f, detailBaseline),
+            preferredFontSize: ScaledFontSize(12),
+            minimumFontSize: ScaledFontSize(10),
+            maximumWidth: 340.0f,
+            color: ActiveShellPalette.BodyText);
+        DrawFittedLabel(
             Localize(
                 "spectator.overlay.resources",
                 ShellTextArgument.From("resources", resources),
                 ShellTextArgument.From("delta", overlay.RecordDelta.ToString("+0;-0;0", CultureInfo.InvariantCulture))),
             new Vector2(390.0f, detailBaseline),
-            ScaledFontSize(10),
-            SecondaryTextColor());
-        DrawLabel(
+            preferredFontSize: ScaledFontSize(12),
+            minimumFontSize: ScaledFontSize(10),
+            maximumWidth: 350.0f,
+            color: SecondaryTextColor());
+        DrawFittedLabel(
             Localize(
                 "spectator.overlay.match",
                 ShellTextArgument.From("step", spectator.StepCount),
                 ShellTextArgument.From("limit", SpectatorMatchSession.MaximumBroadcastSteps),
                 ShellTextArgument.From("state", state),
                 ShellTextArgument.From("speed", $"{spectator.PlaybackSpeed:0.0#}X")),
-            new Vector2(930.0f, titleBaseline),
-            ScaledFontSize(10),
-            SecondaryTextColor());
+            new Vector2(920.0f, titleBaseline),
+            preferredFontSize: ScaledFontSize(12),
+            minimumFontSize: ScaledFontSize(10),
+            maximumWidth: 324.0f,
+            color: SecondaryTextColor());
         if (overlay.DecisionReasonCopyId is { } decisionReasonCopyId)
         {
-            DrawLabel(
+            DrawFittedLabel(
                 Localize(
                     "spectator.overlay.reason",
                     ShellTextArgument.From("reason", Localize(decisionReasonCopyId))),
-                new Vector2(760.0f, detailBaseline),
-                ScaledFontSize(9),
-                ActiveShellPalette.AccentText);
+                new Vector2(756.0f, detailBaseline),
+                preferredFontSize: ScaledFontSize(11),
+                minimumFontSize: ScaledFontSize(9),
+                maximumWidth: 488.0f,
+                color: ActiveShellPalette.AccentText);
         }
         if (showControls)
         {
@@ -13085,14 +13205,42 @@ public partial class Main : Node2D
             if (usesVibePresentation)
             {
                 var comboLevel = combo.Level == "BUILDING" ? string.Empty : "  " + combo.Level;
+                var comboColor = combo.Emphasized || combo.Level != "BUILDING"
+                    ? VibeHudColor(_vibeLevelDirector.CurrentDefinition)
+                    : ActiveShellPalette.BodyText;
                 DrawRunHudCell(
                     RunHudComboCell,
                     $"{combo.StaticMarker} {combo.Label}{comboLevel}",
-                    combo.Emphasized || combo.Level != "BUILDING"
-                        ? VibeHudColor(_vibeLevelDirector.CurrentDefinition)
-                        : ActiveShellPalette.BodyText,
+                    comboColor,
                     verticalOffset: combo.VerticalOffset,
                     preferredFontSize: combo.Emphasized ? 19 : 18);
+                if (snapshot.ComboCount > 0)
+                {
+                    var windowTicks = Math.Max(1, _run?.Configuration.ComboWindowTicks ?? 60);
+                    var remainingFraction = Math.Clamp(
+                        1.0f - ((float)snapshot.TicksSinceLastFood / windowTicks),
+                        0.0f,
+                        1.0f);
+                    var decayTrack = new Rect2(
+                        RunHudComboCell.Left,
+                        33.0f,
+                        Math.Min(156.0f, RunHudComboCell.MaximumWidth - 10.0f),
+                        3.0f);
+                    var trackBg = ActiveShellPalette.SecondaryText;
+                    trackBg.A = 0.24f;
+                    DrawRect(decayTrack, trackBg);
+                    if (remainingFraction > 0.0f)
+                    {
+                        var fillColor = remainingFraction <= 0.28f
+                            ? ActiveShellPalette.WarningText
+                            : comboColor;
+                        DrawRect(
+                            new Rect2(
+                                decayTrack.Position,
+                                new Vector2(decayTrack.Size.X * remainingFraction, decayTrack.Size.Y)),
+                            fillColor);
+                    }
+                }
                 var hungerColor = HungerSignalColor(hunger.Phase);
                 DrawRunHudCell(RunHudHungerCell, hunger.Label, hungerColor);
                 DrawHungerMeter(
@@ -13131,13 +13279,20 @@ public partial class Main : Node2D
                     : ActiveShellPalette.BodyText);
 
             var liveMessage = replaySnapshot is null && replayStatus is null;
+            var isSpectatorHud = replayStatus is not null
+                && replayStatus.StartsWith("AI ", StringComparison.Ordinal);
             var messageText = liveMessage
                 ? LiveRunMessage(snapshot, usesVibePresentation)
-                : replayTransport is null
-                    ? EngineeringRunStatus(snapshot, usesVibePresentation)
-                    : ReplayTransportStatusLine(
-                        replayTransport,
-                        EngineeringRunStatus(snapshot, usesVibePresentation));
+                : isSpectatorHud
+                    ? (DescribePowerStatus(snapshot) is { Length: > 0 } spectatorPower
+                        && !string.Equals(spectatorPower, "POWER SIGNAL QUIET", StringComparison.Ordinal)
+                            ? spectatorPower
+                            : Localize(RunDifficultyBadge.CopyId(snapshot.AdaptiveDifficultyState)))
+                    : replayTransport is null
+                        ? EngineeringRunStatus(snapshot, usesVibePresentation)
+                        : ReplayTransportStatusLine(
+                            replayTransport,
+                            EngineeringRunStatus(snapshot, usesVibePresentation));
             var messagePriority = liveMessage && usesVibePresentation
                 ? _runHudMessages.Current?.Priority
                 : null;
@@ -13157,11 +13312,55 @@ public partial class Main : Node2D
                 minimumFontSize: 10,
                 maximumWidth: 362.0f,
                 color: SecondaryTextColor());
+            var hudDivider = hunger.Phase is HungerPhase.Critical or HungerPhase.Empty && usesVibePresentation
+                ? ActiveShellPalette.WarningText
+                : ActiveShellPalette.SecondaryText;
+            hudDivider.A = hunger.Phase is HungerPhase.Critical or HungerPhase.Empty && usesVibePresentation
+                ? 0.78f
+                : 0.34f;
+            DrawLine(
+                new Vector2(0.0f, HudHeight),
+                new Vector2(VirtualViewport.LogicalWidth, HudHeight),
+                hudDivider,
+                1.0f);
+        }
+
+        var shake = replaySnapshot is null && replayStatus is null
+            ? _runEffects.BoardShakeOffset
+            : Vector2.Zero;
+        var hasBoardShake = shake.LengthSquared() > 0.0001f;
+        if (hasBoardShake)
+        {
+            DrawSetTransform(shake, 0.0f, Vector2.One);
+        }
+
+        if (usesVibePresentation
+            && !_shellSettings.HighContrast
+            && _vibeLevelDirector.CurrentLevel >= VibeLevel.Flow)
+        {
+            var resonanceColor = VibeHudColor(_vibeLevelDirector.CurrentDefinition);
+            resonanceColor.A = _vibeLevelDirector.CurrentLevel switch
+            {
+                VibeLevel.Transcendent => 0.50f,
+                VibeLevel.Overdrive => 0.36f,
+                VibeLevel.Heat => 0.24f,
+                _ => 0.16f,
+            };
+            DrawRect(
+                new Rect2(1.0f, HudHeight + 1.0f, VirtualViewport.LogicalWidth - 2.0f, VirtualViewport.LogicalHeight - HudHeight - 2.0f),
+                resonanceColor,
+                filled: false,
+                width: _vibeLevelDirector.CurrentLevel >= VibeLevel.Overdrive ? 2.5f : 1.5f);
         }
 
         if (snapshot.HasDetachedObstacles)
         {
             var hazard = PowerPresentation.SignalColor(PowerKind.SegmentDetach);
+            var obstacleMaxTicks = Math.Max(1, _run?.Configuration.SegmentDetachObstacleTicks ?? 200);
+            var obstacleRemaining = Math.Clamp(
+                (float)snapshot.DetachedObstacleTicksRemaining / obstacleMaxTicks,
+                0.0f,
+                1.0f);
             foreach (var obstacle in snapshot.DetachedObstacles)
             {
                 DrawCell(
@@ -13173,26 +13372,64 @@ public partial class Main : Node2D
                     hazard,
                     GameplayPresentation.DetachedObstacleOutlineWidth,
                     inset: GameplayPresentation.DetachedObstacleInset);
+                var barWidth = (CellSize - (GameplayPresentation.DetachedObstacleInset * 2.0f) - 2.0f) * obstacleRemaining;
+                if (barWidth > 0.5f)
+                {
+                    DrawRect(
+                        new Rect2(
+                            (obstacle.X * CellSize) + GameplayPresentation.DetachedObstacleInset + 1.0f,
+                            HudHeight + ((obstacle.Y + 1) * CellSize) - GameplayPresentation.DetachedObstacleInset - 3.0f,
+                            barWidth,
+                            2.0f),
+                        hazard);
+                }
             }
         }
 
         if (snapshot.HasBait && snapshot.BaitPosition is { } bait)
         {
             var baitColor = PowerPresentation.SignalColor(PowerKind.Bait);
-            DrawCell(bait, new Color(0.16f, 0.12f, 0.02f), inset: 4.0f);
-            DrawCellOutline(bait, baitColor, 1.5f, inset: 3.0f);
-            DrawLabel(
-                TourRouteMarker,
-                new Vector2(
-                    (bait.X * CellSize) + 5.0f,
-                    HudHeight + (bait.Y * CellSize) + 16.0f),
-                14,
-                baitColor);
+            var baitRect = new Rect2(
+                (bait.X * CellSize) + 2.0f,
+                HudHeight + (bait.Y * CellSize) + 2.0f,
+                CellSize - 4.0f,
+                CellSize - 4.0f);
+            DrawRect(baitRect, new Color(0.16f, 0.12f, 0.02f, 0.72f));
+            DrawCornerBrackets(baitRect, baitColor, armLength: 5.0f, width: 1.5f);
+            DrawCenteredInRect(TourRouteMarker, baitRect, 12, baitColor);
         }
 
         if (snapshot.Food is { } food)
         {
-            DrawCell(food, GameplayPresentation.FoodColor, inset: GameplayPresentation.FoodInset);
+            var foodPulse = accessibility.ReducedMotion || accessibility.FlashFree
+                ? 0.0f
+                : MathF.Sin((float)(Time.GetTicksMsec() * 0.006)) * 0.75f;
+            var foodInset = Math.Clamp(GameplayPresentation.FoodInset - foodPulse, 1.5f, 4.5f);
+            var foodRect = new Rect2(
+                (food.X * CellSize) + foodInset,
+                HudHeight + (food.Y * CellSize) + foodInset,
+                CellSize - (foodInset * 2.0f),
+                CellSize - (foodInset * 2.0f));
+            DrawRect(foodRect, GameplayPresentation.FoodColor);
+            var foodOutline = ActiveShellPalette.BodyText;
+            foodOutline.A = 0.72f;
+            DrawRect(foodRect, foodOutline, filled: false, width: 1.0f);
+            var coreInset = foodInset + 4.5f;
+            if (CellSize - (coreInset * 2.0f) >= 2.0f)
+            {
+                DrawRect(
+                    new Rect2(
+                        (food.X * CellSize) + coreInset,
+                        HudHeight + (food.Y * CellSize) + coreInset,
+                        CellSize - (coreInset * 2.0f),
+                        CellSize - (coreInset * 2.0f)),
+                    ActiveShellPalette.GoldText);
+            }
+        }
+
+        if (snapshot.HasMagnet && snapshot.Food is { } magnetFood)
+        {
+            DrawMagnetTether(presentedBody[^1], magnetFood, accessibility);
         }
 
         DrawBaitReveal();
@@ -13216,6 +13453,43 @@ public partial class Main : Node2D
         }
 
         var activeCosmetic = presentedCosmetic ?? ActiveCosmeticSet;
+        var showLiveEffects = replaySnapshot is null && replayStatus is null;
+        if (usesVibePresentation)
+        {
+            DrawVibeTrail(snapshot, accessibility, presentedBody, activeCosmetic, showLiveEffects);
+        }
+
+        // Draw subtle connected spine bridges between adjacent non-wrapping segments.
+        for (var index = 0; index < presentedBody.Count - 1; index++)
+        {
+            var current = presentedBody[index];
+            var next = presentedBody[index + 1];
+            var delta = next - current;
+            if (MathF.Abs(delta.X) + MathF.Abs(delta.Y) > 1.35f)
+            {
+                continue;
+            }
+
+            var bridgeColor = CosmeticBodyColor(activeCosmetic, index, isHead: false);
+            if (snapshot.HasPhaseShift)
+            {
+                bridgeColor = PowerPresentation.PhaseBody;
+            }
+            else if (snapshot.HasGluttony)
+            {
+                bridgeColor = PowerPresentation.GluttonyBody;
+            }
+
+            var minX = (MathF.Min(current.X, next.X) * CellSize) + GameplayPresentation.BodyInset + 2.0f;
+            var minY = HudHeight + (MathF.Min(current.Y, next.Y) * CellSize) + GameplayPresentation.BodyInset + 2.0f;
+            var maxX = (MathF.Max(current.X, next.X) * CellSize) + CellSize - GameplayPresentation.BodyInset - 2.0f;
+            var maxY = HudHeight + (MathF.Max(current.Y, next.Y) * CellSize) + CellSize - GameplayPresentation.BodyInset - 2.0f;
+            DrawRect(new Rect2(minX, minY, maxX - minX, maxY - minY), bridgeColor);
+        }
+
+        var swallowSegmentIndex = _runEffects.IsSwallowPulseActive && snapshot.Body.Count > 1
+            ? (int)MathF.Round((1.0f - _runEffects.SwallowPulseProgress) * (snapshot.Body.Count - 1))
+            : -1;
         for (var index = 0; index < snapshot.Body.Count; index++)
         {
             var isHead = index == snapshot.Body.Count - 1;
@@ -13231,7 +13505,16 @@ public partial class Main : Node2D
 
             var inset = isHead
                 ? GameplayPresentation.HeadInset
-                : GameplayPresentation.BodyInset;
+                : index == 0 && snapshot.Body.Count >= 3
+                    ? GameplayPresentation.BodyInset + 2.0f
+                    : index == 1 && snapshot.Body.Count >= 5
+                        ? GameplayPresentation.BodyInset + 1.0f
+                        : GameplayPresentation.BodyInset;
+            if (!isHead && index == swallowSegmentIndex)
+            {
+                inset = Math.Max(0.5f, inset - 1.25f);
+            }
+
             var point = presentedBody[index];
             DrawDetailedCosmeticCell(
                 new Rect2(
@@ -13242,30 +13525,87 @@ public partial class Main : Node2D
                 activeCosmetic,
                 index,
                 isHead,
-                bodyColor);
+                bodyColor,
+                snapshot.Direction);
         }
 
         var presentedHead = presentedBody[^1];
         DrawActiveHeadOutlines(snapshot, presentedHead);
-        if (usesVibePresentation)
-        {
-            DrawVibeTrail(snapshot, accessibility, presentedBody, activeCosmetic);
-        }
         DrawHeadDirectionMarker(snapshot, presentedHead, activeCosmetic);
+
+        if (snapshot.Status == RunStatus.Running && snapshot.PendingDirections.Count > 0)
+        {
+            DrawBufferedTurnChevron(snapshot.Head, snapshot.PendingDirections[0], mode.BoardWidth, mode.BoardHeight);
+        }
+
+        if (showLiveEffects)
+        {
+            DrawLiveRunEffects(snapshot);
+        }
+
+        if (hasBoardShake)
+        {
+            DrawSetTransform(Vector2.Zero, 0.0f, Vector2.One);
+        }
+
+        if (_screenState == ScreenState.Running
+            && (_paused || _pausedByFocusLoss)
+            && _capturePresentation.ShowRunHud)
+        {
+            var pauseScrim = ActiveShellPalette.CanvasBackground;
+            pauseScrim.A = 0.62f;
+            DrawRect(
+                new Rect2(0.0f, HudHeight, VirtualViewport.LogicalWidth, VirtualViewport.LogicalHeight - HudHeight),
+                pauseScrim);
+            var pauseCard = new Rect2(370.0f, 248.0f, 540.0f, 224.0f);
+            var pauseFill = ActiveShellPalette.CanvasBackground;
+            pauseFill.A = 0.96f;
+            DrawRect(pauseCard, pauseFill);
+            DrawRect(pauseCard, ActiveShellPalette.GoldText, filled: false, width: 2.0f);
+            DrawCenteredLabel(
+                Localize(_pausedByFocusLoss ? "run.status.paused-focus-lost" : "run.status.paused"),
+                318.0f,
+                ScaledFontSize(26),
+                ActiveShellPalette.GoldText);
+            DrawActionPromptSegment(
+                "pause",
+                Localize("action.play-pause"),
+                new Vector2(430.0f, 382.0f),
+                ScaledFontSize(15),
+                ActiveShellPalette.BodyText);
+            DrawActionPromptSegment(
+                "back",
+                Localize("action.return-menu"),
+                new Vector2(430.0f, 424.0f),
+                ScaledFontSize(15),
+                SecondaryTextColor());
+        }
 
         if (_screenState == ScreenState.Ended
             && _capturePresentation.ShowTerminalOverlay)
         {
+            var boardScrim = ActiveShellPalette.CanvasBackground;
+            boardScrim.A = 0.54f;
+            DrawRect(
+                new Rect2(0.0f, HudHeight, VirtualViewport.LogicalWidth, VirtualViewport.LogicalHeight - HudHeight),
+                boardScrim);
+            var overlayRect = new Rect2(190.0f, 112.0f, 900.0f, 542.0f);
             var overlayColor = ActiveShellPalette.CanvasBackground;
             overlayColor.A = VisualHierarchyPolicy.Budget.TerminalOverlayAlpha;
-            DrawRect(new Rect2(190.0f, 112.0f, 900.0f, 542.0f), overlayColor);
+            DrawRect(overlayRect, overlayColor);
             var summary = _runEndSummary
                 ?? RunEndSummary.Create(_run!, snapshot.Score, isNewPersonalBest: false);
+            var cardBorder = summary.IsNewPersonalBest
+                ? ActiveShellPalette.GoldText
+                : ActiveShellPalette.WarningText;
+            DrawRect(overlayRect, cardBorder, filled: false, width: 2.0f);
             DrawLabel(
                 summary.Outcome,
                 new Vector2(238.0f, 172.0f),
                 ScaledFontSize(30),
-                ActiveShellPalette.WarningText);
+                summary.IsNewPersonalBest
+                    ? ActiveShellPalette.GoldText
+                    : ActiveShellPalette.WarningText);
             DrawLabel(
                 Localize(
                     "run-end.cause",
@@ -13291,11 +13631,16 @@ public partial class Main : Node2D
                 ScaledFontSize(12),
                 SecondaryTextColor());
 
+            var scoreBand = new Rect2(226.0f, 278.0f, 700.0f, 34.0f);
+            var scoreBandFill = cardBorder;
+            scoreBandFill.A = 0.08f;
+            DrawRect(scoreBand, scoreBandFill);
+            DrawRect(new Rect2(scoreBand.Position, new Vector2(4.0f, scoreBand.Size.Y)), cardBorder);
             DrawLabel(
                 _activeTourEvent is null
                     ? $"SCORE {summary.Score:D6}  PERSONAL BEST {summary.PersonalBest:D6}"
                     : $"SCORE {summary.Score:D6}  TOUR PRACTICE / NOT SUBMITTED",
-                new Vector2(238.0f, 298.0f),
+                new Vector2(238.0f, 301.0f),
                 ScaledFontSize(18),
                 summary.IsNewPersonalBest
                     ? ActiveShellPalette.GoldText
@@ -13311,7 +13656,7 @@ public partial class Main : Node2D
                                 + (tourOutcome.StyleProgress is { } styleProgress
                                     ? "  STYLE " + styleProgress
                                     : string.Empty))),
-                    new Vector2(238.0f, 330.0f),
+                    new Vector2(238.0f, 336.0f),
                     ScaledFontSize(16),
                     tourOutcome.PrimaryComplete
                         ? ActiveShellPalette.GoldText
@@ -13321,7 +13666,7 @@ public partial class Main : Node2D
             {
                 DrawLabel(
                     Localize("run-end.personal-best"),
-                    new Vector2(238.0f, 330.0f),
+                    new Vector2(238.0f, 336.0f),
                     ScaledFontSize(16),
                     ActiveShellPalette.GoldText);
             }
@@ -13330,35 +13675,30 @@ public partial class Main : Node2D
                 : $"LENGTH {summary.Length}  STEPS {summary.SurvivalSteps}  FOOD {summary.FoodEaten}";
             DrawLabel(
                 recap,
-                new Vector2(238.0f, 362.0f),
+                new Vector2(238.0f, 368.0f),
                 ScaledFontSize(14),
                 SecondaryTextColor());
+            var hasNewUnlocks = _progressionNotifications.Current is not null
+                || summary.NewlyUnlockedIds.Count > 0;
             DrawLabel(
                 _progressionNotifications.Current?.Caption
                     ?? FormatRunEndUnlocks(summary.NewlyUnlockedIds),
-                new Vector2(238.0f, 394.0f),
+                new Vector2(238.0f, 398.0f),
                 ScaledFontSize(14),
-                ActiveShellPalette.GoldText);
+                hasNewUnlocks ? ActiveShellPalette.GoldText : SecondaryTextColor());
 
             if (_replayStatusCaption is not null)
             {
                 DrawLabel(
                     _replayStatusCaption,
-                    new Vector2(238.0f, 426.0f),
+                    new Vector2(238.0f, 428.0f),
                     ScaledFontSize(13),
                     ActiveShellPalette.AccentText);
             }
 
-            if (_run is not null)
-            {
-                DrawLabel(
-                    FormatScoreIdentityCaption(RunScoreIdentity.FromRun(
-                        _run,
-                        _activeRunContext)),
-                    new Vector2(238.0f, 454.0f),
-                    ScaledFontSize(13),
-                    ActiveShellPalette.SecondaryText);
-            }
+            var actionDivider = ActiveShellPalette.SecondaryText;
+            actionDivider.A = 0.28f;
+            DrawLine(new Vector2(238.0f, 454.0f), new Vector2(1042.0f, 454.0f), actionDivider, 1.0f);
 
             DrawActionPromptSegment(
                 "confirm",
@@ -13366,8 +13706,8 @@ public partial class Main : Node2D
                     ? "restart deliberately"
                     : "same-seed rematch",
                 new Vector2(238.0f, 488.0f),
-                ScaledFontSize(15),
-                ActiveShellPalette.BodyText);
+                ScaledFontSize(16),
+                ActiveShellPalette.GoldText);
             DrawStaticPromptSegment(
                 "key:v",
                 "button:dpad_down",
@@ -13392,9 +13732,23 @@ public partial class Main : Node2D
             DrawActionPromptSegment(
                 "back",
                 _activeTourEvent is null ? "menu" : "event cards",
-                new Vector2(238.0f, 612.0f),
+                new Vector2(238.0f, 608.0f),
                 ScaledFontSize(14),
                 SecondaryTextColor());
+            if (_run is not null)
+            {
+                var identityColor = ActiveShellPalette.SecondaryText;
+                identityColor.A = 0.72f;
+                DrawFittedLabel(
+                    FormatScoreIdentityCaption(RunScoreIdentity.FromRun(
+                        _run,
+                        _activeRunContext)),
+                    new Vector2(238.0f, 638.0f),
+                    preferredFontSize: ScaledFontSize(11),
+                    minimumFontSize: ScaledFontSize(9),
+                    maximumWidth: 820.0f,
+                    color: identityColor);
+            }
             if (summary.IsNewPersonalBest)
             {
                 DrawNewBestSignature();
@@ -13539,9 +13893,39 @@ public partial class Main : Node2D
     {
         foreach (var kind in VisualHierarchyPolicy.SelectHeadEffectOutlines(snapshot))
         {
+            var color = PowerPresentation.SignalColor(kind);
+            if (kind == PowerKind.LastStand)
+            {
+                if (snapshot.HasLastStandRecovery)
+                {
+                    var center = new Vector2(
+                        (presentedHead.X * CellSize) + (CellSize * 0.5f),
+                        HudHeight + (presentedHead.Y * CellSize) + (CellSize * 0.5f));
+                    DrawArc(center, CellSize * 0.68f, 0.0f, MathF.Tau, 18, color, 2.0f);
+                    var recoveryFraction = Math.Clamp(snapshot.LastStandRecoveryTicksRemaining / 30.0f, 0.0f, 1.0f);
+                    DrawRect(
+                        new Rect2(
+                            (presentedHead.X * CellSize) + 2.0f,
+                            HudHeight + (presentedHead.Y * CellSize) - 4.0f,
+                            (CellSize - 4.0f) * recoveryFraction,
+                            2.5f),
+                        color);
+                }
+                else
+                {
+                    var headRect = new Rect2(
+                        (presentedHead.X * CellSize) - 1.5f,
+                        HudHeight + (presentedHead.Y * CellSize) - 1.5f,
+                        CellSize + 3.0f,
+                        CellSize + 3.0f);
+                    DrawCornerBrackets(headRect, color, armLength: 5.0f, width: 1.75f);
+                }
+
+                continue;
+            }
+
             var (width, inset) = kind switch
             {
-                PowerKind.LastStand => (1.5f, 3.5f),
                 PowerKind.Shield => (2.0f, 0.5f),
                 PowerKind.PhaseShift => (2.0f, 2.0f),
                 PowerKind.Magnet => (1.5f, 5.0f),
@@ -13549,7 +13933,7 @@ public partial class Main : Node2D
                 PowerKind.Boost => (1.5f, -2.5f),
                 _ => throw new InvalidOperationException($"Unsupported head effect: {kind}."),
             };
-            DrawCellOutline(presentedHead, PowerPresentation.SignalColor(kind), width, inset);
+            DrawCellOutline(presentedHead, color, width, inset);
         }
     }
 
@@ -13557,26 +13941,45 @@ public partial class Main : Node2D
         RunSnapshot snapshot,
         AccessibilityPresentationPolicy accessibility,
         IReadOnlyList<Vector2> presentedBody,
-        CosmeticSetDefinition cosmetic)
+        CosmeticSetDefinition cosmetic,
+        bool showLiveEffects)
     {
         var budget = VibeLevelDirector.ResolveEffectiveBudget(
             _vibeLevelDirector.CurrentLevel,
             accessibility,
             _shellSettings.MasterMuted,
             lowParticle: false);
+        if (budget.TrailCellBudget == 0 || cosmetic.TrailOpacityPercent == 0)
+        {
+            return;
+        }
+
+        var baseAlpha = (cosmetic.TrailOpacityPercent / 100.0f) * 0.55f;
+        var color = CosmeticColor(cosmetic.Primary);
+        if (showLiveEffects && _runEffects.WakeCells.Count > 0)
+        {
+            var drawn = 0;
+            for (var index = _runEffects.WakeCells.Count - 1; index >= 0 && drawn < budget.TrailCellBudget; index--)
+            {
+                var wake = _runEffects.WakeCells[index];
+                var lifeFraction = Math.Clamp(wake.LifeSeconds / Math.Max(0.01f, wake.MaximumLifeSeconds), 0.0f, 1.0f);
+                var wakeColor = color;
+                wakeColor.A = baseAlpha * lifeFraction;
+                var inset = 4.0f + ((1.0f - lifeFraction) * 3.5f);
+                DrawCell(wake.Cell, wakeColor, inset);
+                drawn++;
+            }
+
+            return;
+        }
+
         var trailCells = Math.Min(budget.TrailCellBudget, Math.Max(0, snapshot.Body.Count - 1));
         if (trailCells == 0)
         {
             return;
         }
 
-        if (cosmetic.TrailOpacityPercent == 0)
-        {
-            return;
-        }
-
-        var color = CosmeticColor(cosmetic.Primary);
-        color.A = cosmetic.TrailOpacityPercent / 100.0f;
+        color.A = baseAlpha;
         foreach (var cell in presentedBody
             .Skip(Math.Max(0, presentedBody.Count - 1 - trailCells))
             .Take(trailCells))
@@ -13611,30 +14014,37 @@ public partial class Main : Node2D
             RulesDirection.Left => Vector2.Left,
             _ => throw new ArgumentOutOfRangeException(nameof(snapshot)),
         };
-        var markerColor = CosmeticColor(cosmetic.Secondary);
-        DrawLine(
-            center,
-            center + (direction * 6.0f),
-            markerColor,
-            width: 2.0f,
-            antialiased: false);
+        var noseTip = center + (direction * ((CellSize * 0.5f) - 1.0f));
         var perpendicular = new Vector2(-direction.Y, direction.X);
+        var markerColor = ActiveShellPalette.BodyText;
+        DrawLine(
+            noseTip - (direction * 3.0f) + (perpendicular * 2.5f),
+            noseTip + (direction * 1.5f),
+            markerColor,
+            width: 1.75f,
+            antialiased: false);
+        DrawLine(
+            noseTip - (direction * 3.0f) - (perpendicular * 2.5f),
+            noseTip + (direction * 1.5f),
+            markerColor,
+            width: 1.75f,
+            antialiased: false);
         if (cosmetic.HeadMarker == CosmeticHeadMarker.CrownWedge)
         {
             DrawLine(
-                center + (perpendicular * 3.0f),
-                center + (direction * 4.0f),
-                markerColor,
+                center + (perpendicular * 4.0f),
+                center + (direction * 5.0f),
+                ActiveShellPalette.GoldText,
                 1.5f);
             DrawLine(
-                center - (perpendicular * 3.0f),
-                center + (direction * 4.0f),
-                markerColor,
+                center - (perpendicular * 4.0f),
+                center + (direction * 5.0f),
+                ActiveShellPalette.GoldText,
                 1.5f);
         }
         else if (cosmetic.HeadMarker == CosmeticHeadMarker.HaloWedge)
         {
-            DrawArc(center, 6.5f, 0.0f, MathF.Tau, 12, markerColor, 1.5f);
+            DrawArc(center, 7.5f, 0.0f, MathF.Tau, 14, ActiveShellPalette.GoldText, 1.5f);
         }
 
         if (cosmetic.AccessoryId != "none")
@@ -13642,6 +14052,142 @@ public partial class Main : Node2D
             var accessoryColor = CosmeticColor(cosmetic.Primary);
             var radius = 4.0f + (cosmetic.AccessorySizePercent * 0.08f);
             DrawArc(center, radius, 3.5f, 5.9f, 8, accessoryColor, 1.0f);
+        }
+    }
+
+    private void DrawCornerBrackets(Rect2 rect, Color color, float armLength, float width)
+    {
+        var left = rect.Position.X;
+        var top = rect.Position.Y;
+        var right = rect.End.X;
+        var bottom = rect.End.Y;
+        DrawLine(new Vector2(left, top), new Vector2(left + armLength, top), color, width);
+        DrawLine(new Vector2(left, top), new Vector2(left, top + armLength), color, width);
+        DrawLine(new Vector2(right, top), new Vector2(right - armLength, top), color, width);
+        DrawLine(new Vector2(right, top), new Vector2(right, top + armLength), color, width);
+        DrawLine(new Vector2(left, bottom), new Vector2(left + armLength, bottom), color, width);
+        DrawLine(new Vector2(left, bottom), new Vector2(left, bottom - armLength), color, width);
+        DrawLine(new Vector2(right, bottom), new Vector2(right - armLength, bottom), color, width);
+        DrawLine(new Vector2(right, bottom), new Vector2(right, bottom - armLength), color, width);
+    }
+
+    private void DrawMagnetTether(
+        Vector2 presentedHead,
+        GridPoint food,
+        AccessibilityPresentationPolicy accessibility)
+    {
+        var headCenter = new Vector2(
+            (presentedHead.X * CellSize) + (CellSize * 0.5f),
+            HudHeight + (presentedHead.Y * CellSize) + (CellSize * 0.5f));
+        var foodCenter = new Vector2(
+            (food.X * CellSize) + (CellSize * 0.5f),
+            HudHeight + (food.Y * CellSize) + (CellSize * 0.5f));
+        var delta = headCenter - foodCenter;
+        var distance = delta.Length();
+        if (distance < 6.0f || distance > VirtualViewport.LogicalWidth * 0.55f)
+        {
+            return;
+        }
+
+        var color = PowerPresentation.SignalColor(PowerKind.Magnet);
+        color.A = 0.55f;
+        var dir = delta / distance;
+        var phase = accessibility.ReducedMotion
+            ? 0.0f
+            : (float)((Time.GetTicksMsec() * 0.04) % 14.0);
+        for (var offset = phase; offset < distance - 6.0f; offset += 14.0f)
+        {
+            var start = foodCenter + (dir * offset);
+            var end = foodCenter + (dir * MathF.Min(distance - 4.0f, offset + 6.0f));
+            DrawLine(start, end, color, 1.5f);
+        }
+    }
+
+    private void DrawBufferedTurnChevron(
+        GridPoint head,
+        RulesDirection queued,
+        int boardWidth,
+        int boardHeight)
+    {
+        var next = head.Add(queued.Offset()).Wrap(boardWidth, boardHeight);
+        var center = new Vector2(
+            (next.X * CellSize) + (CellSize * 0.5f),
+            HudHeight + (next.Y * CellSize) + (CellSize * 0.5f));
+        var dir = queued switch
+        {
+            RulesDirection.Up => Vector2.Up,
+            RulesDirection.Right => Vector2.Right,
+            RulesDirection.Down => Vector2.Down,
+            RulesDirection.Left => Vector2.Left,
+            _ => Vector2.Right,
+        };
+        var perp = new Vector2(-dir.Y, dir.X);
+        var color = ActiveShellPalette.AccentText;
+        color.A = 0.52f;
+        DrawLine(center - (dir * 2.5f) + (perp * 3.5f), center + (dir * 3.0f), color, 1.5f);
+        DrawLine(center - (dir * 2.5f) - (perp * 3.5f), center + (dir * 3.0f), color, 1.5f);
+    }
+
+    private void DrawLiveRunEffects(RunSnapshot snapshot)
+    {
+        foreach (var flash in _runEffects.WrapFlashes)
+        {
+            var alpha = Math.Clamp(flash.LifeSeconds / Math.Max(0.01f, flash.MaximumLifeSeconds), 0.0f, 1.0f);
+            var color = flash.Color;
+            color.A = alpha * 0.85f;
+            DrawCellOutline(flash.ExitCell, color, 2.0f, inset: 1.0f);
+            DrawCellOutline(flash.EntryCell, color, 2.0f, inset: 1.0f);
+        }
+
+        foreach (var ring in _runEffects.Rings)
+        {
+            var progress = 1.0f - Math.Clamp(ring.LifeSeconds / Math.Max(0.01f, ring.MaximumLifeSeconds), 0.0f, 1.0f);
+            var radius = Mathf.Lerp(ring.StartRadius, ring.EndRadius, progress);
+            var color = ring.Color;
+            color.A = (1.0f - progress) * 0.78f;
+            DrawArc(ring.Center, radius, 0.0f, MathF.Tau, 20, color, 1.75f);
+        }
+
+        foreach (var particle in _runEffects.Particles)
+        {
+            var alpha = Math.Clamp(particle.LifeSeconds / Math.Max(0.01f, particle.MaximumLifeSeconds), 0.0f, 1.0f);
+            var color = particle.Color;
+            color.A = alpha * 0.92f;
+            var half = particle.Size * 0.5f;
+            DrawRect(
+                new Rect2(particle.Position.X - half, particle.Position.Y - half, particle.Size, particle.Size),
+                color);
+        }
+
+        foreach (var popup in _runEffects.Popups)
+        {
+            var alpha = Math.Clamp(popup.LifeSeconds / Math.Max(0.01f, popup.MaximumLifeSeconds), 0.0f, 1.0f);
+            var color = popup.Color;
+            color.A = alpha;
+            DrawLabel(
+                popup.Text,
+                new Vector2(
+                    Math.Clamp(popup.Position.X - 14.0f, 12.0f, VirtualViewport.LogicalWidth - 110.0f),
+                    Math.Clamp(popup.Position.Y, HudHeight + 16.0f, VirtualViewport.LogicalHeight - 12.0f)),
+                ScaledFontSize(12),
+                color);
+        }
+
+        if (snapshot.Status == RunStatus.Dead && _runEffects.DeathImpactCell is { } impact)
+        {
+            var rect = new Rect2(
+                (impact.X * CellSize) + 2.0f,
+                HudHeight + (impact.Y * CellSize) + 2.0f,
+                CellSize - 4.0f,
+                CellSize - 4.0f);
+            var warning = ActiveShellPalette.WarningText;
+            DrawRect(rect, warning, filled: false, width: 2.0f);
+            DrawLine(rect.Position + new Vector2(2.0f, 2.0f), rect.End - new Vector2(2.0f, 2.0f), warning, 2.0f);
+            DrawLine(
+                new Vector2(rect.End.X - 2.0f, rect.Position.Y + 2.0f),
+                new Vector2(rect.Position.X + 2.0f, rect.End.Y - 2.0f),
+                warning,
+                2.0f);
         }
     }
 
@@ -13674,6 +14220,13 @@ public partial class Main : Node2D
         return CosmeticColor(useAccent ? cosmetic.Secondary : cosmetic.Primary);
     }
 
+    private static string FormatHeadMarkerLabel(CosmeticHeadMarker marker) => marker switch
+    {
+        CosmeticHeadMarker.CrownWedge => "CROWN WEDGE",
+        CosmeticHeadMarker.HaloWedge => "HALO WEDGE",
+        _ => "CLASSIC",
+    };
+
     private static Color CosmeticColor(AiDisplayColor color) => new(
         color.Red / 255.0f,
         color.Green / 255.0f,
@@ -13693,15 +14246,27 @@ public partial class Main : Node2D
     private void DrawPowerPickup(PowerPickup pickup)
     {
         var signalColor = PowerPresentation.SignalColor(pickup.Kind);
-        DrawCell(pickup.Position, new Color(0.025f, 0.13f, 0.14f), inset: 3.0f);
-        DrawCellOutline(pickup.Position, signalColor, 2.0f, inset: 3.0f);
-        DrawLabel(
-            PowerPresentation.Marker(pickup.Kind).ToString(),
-            new Vector2(
-                (pickup.Position.X * CellSize) + 5.0f,
-                HudHeight + (pickup.Position.Y * CellSize) + 16.0f),
-            14,
-            signalColor);
+        var pickupRect = new Rect2(
+            (pickup.Position.X * CellSize) + 2.5f,
+            HudHeight + (pickup.Position.Y * CellSize) + 2.5f,
+            CellSize - 5.0f,
+            CellSize - 5.0f);
+        DrawRect(pickupRect, new Color(0.025f, 0.13f, 0.14f, 0.94f));
+        DrawRect(pickupRect, signalColor, filled: false, width: 2.0f);
+        DrawCenteredInRect(PowerPresentation.Marker(pickup.Kind).ToString(), pickupRect, 12, signalColor);
+        var visibleMax = Math.Max(1, _run?.Configuration.PowerVisibleTicks ?? 120);
+        var remaining = Math.Clamp((float)pickup.VisibilityTicksRemaining / visibleMax, 0.0f, 1.0f);
+        if (remaining > 0.0f)
+        {
+            var barColor = remaining <= 0.25f ? ActiveShellPalette.WarningText : signalColor;
+            DrawRect(
+                new Rect2(
+                    pickupRect.Position.X,
+                    pickupRect.End.Y + 1.0f,
+                    pickupRect.Size.X * remaining,
+                    2.0f),
+                barColor);
+        }
     }
 
     private void DrawCellOutline(
@@ -13748,12 +14313,16 @@ public partial class Main : Node2D
         emptyColor.A = 0.28f;
         for (var index = 0; index < hunger.TotalSegments; index++)
         {
+            var filled = index < hunger.FilledSegments;
+            var height = filled && hunger.Phase == HungerPhase.Warning && index % 2 == 1
+                ? segmentHeight - 3.0f
+                : segmentHeight;
             var rect = new Rect2(
                 position.X + (index * (segmentWidth + segmentGap)),
-                position.Y,
+                position.Y + (segmentHeight - height),
                 segmentWidth,
-                segmentHeight);
-            DrawRect(rect, index < hunger.FilledSegments ? signalColor : emptyColor);
+                height);
+            DrawRect(rect, filled ? signalColor : emptyColor);
         }
 
         var meterWidth = (hunger.TotalSegments * (segmentWidth + segmentGap)) - segmentGap;
@@ -13761,7 +14330,7 @@ public partial class Main : Node2D
             new Rect2(position.X - 3.0f, position.Y - 3.0f, meterWidth + 6.0f, segmentHeight + 6.0f),
             signalColor,
             filled: false,
-            width: 1.0f);
+            width: hunger.Phase == HungerPhase.Critical ? 2.0f : 1.0f);
         if (hunger.Phase == HungerPhase.Critical)
         {
             DrawLabel(
@@ -14105,7 +14674,10 @@ public partial class Main : Node2D
         {
             if (AccessibilityPresentationPolicy.ShouldPlayCue(cue))
             {
-                PlayCue(cue);
+                var pitchScale = cue == AudioCue.Food
+                    ? 1.0f + (Math.Min(comboCount, 12) * 0.045f)
+                    : 1.0f;
+                PlayCue(cue, pitchScale);
             }
         }
 

@@ -531,7 +531,8 @@ internal sealed partial class ProceduralCuePlayer : Node
     public bool TryPlayCue(
         AudioCue cue,
         float volumeLinear,
-        out string failureReason)
+        out string failureReason,
+        float pitchScale = 1.0f)
     {
         var policy = AudioCueMixPolicy.For(cue);
         var specification = CueSpecification.For(cue);
@@ -588,6 +589,7 @@ internal sealed partial class ProceduralCuePlayer : Node
                 Bus = policy.Bus,
                 Stream = stream,
                 VolumeDb = Mathf.LinearToDb(clamped),
+                PitchScale = Math.Clamp(pitchScale, 0.5f, 2.0f),
             };
             AddChild(voicePlayer);
             _voicePlayers.Add(grantedLease.LeaseId, voicePlayer);
@@ -843,70 +845,150 @@ internal sealed partial class ProceduralCuePlayer : Node
         var frameCount = Math.Max(
             2,
             (int)MathF.Ceiling(specification.DurationSeconds * MixRate));
-        var data = new byte[frameCount * 4];
+        var rawLeft = new float[frameCount];
+        var rawRight = new float[frameCount];
         var phase = 0.0f;
+        var phaseHarmonic = 0.0f;
+        var noiseState = specification.Seed;
+        var maxMagnitude = 0.0f;
+
         for (var index = 0; index < frameCount; index++)
         {
             var progress = (float)index / (frameCount - 1);
-            var frequency = Mathf.Lerp(
-                specification.StartFrequency,
-                specification.EndFrequency,
-                progress);
+            var frequency = ResolveFrequency(specification, progress);
             phase += frequency / MixRate;
-            var envelope = MathF.Sin(MathF.PI * progress);
-            var sample = MathF.Sin(MathF.Tau * phase)
-                * envelope
-                * specification.Amplitude;
-            var pcm = (short)Math.Clamp(
-                (int)MathF.Round(sample * short.MaxValue),
+            phaseHarmonic += (frequency * specification.HarmonicRatio) / MixRate;
+
+            var attack = Math.Min(1.0f, progress / 0.06f);
+            var decay = MathF.Pow(1.0f - progress, specification.DecayPower);
+            var tailFade = progress > 0.92f ? (1.0f - progress) / 0.08f : 1.0f;
+            var envelope = attack * decay * tailFade;
+
+            var fundamental = MathF.Sin(MathF.Tau * phase);
+            var overtone = MathF.Sin(MathF.Tau * phaseHarmonic);
+            var third = MathF.Sin(MathF.Tau * phase * 3.0f);
+            var sample = specification.Voice switch
+            {
+                SynthVoice.Pluck => (fundamental * 0.70f)
+                    + (overtone * 0.24f * (1.0f - progress))
+                    + (third * 0.10f * MathF.Pow(1.0f - progress, 2.0f)),
+                SynthVoice.Arpeggio => (fundamental * 0.68f)
+                    + (overtone * 0.26f)
+                    + (third * 0.08f),
+                SynthVoice.ImpactCrunch => (fundamental * 0.55f)
+                    + (overtone * 0.20f)
+                    + (NextNoise(ref noiseState) * 0.42f * MathF.Pow(1.0f - progress, 1.8f)),
+                SynthVoice.PowerSparkle => (fundamental * 0.62f)
+                    + (overtone * 0.28f)
+                    + (MathF.Sin(MathF.Tau * phase * 4.0f) * 0.14f * (0.5f + (0.5f * MathF.Sin(MathF.Tau * progress * 5.0f)))),
+                SynthVoice.WarmDrop => (fundamental * 0.78f)
+                    + (overtone * 0.18f * (1.0f - (progress * 0.5f))),
+                SynthVoice.Chime => (fundamental * 0.72f)
+                    + (overtone * 0.22f * MathF.Pow(1.0f - progress, 1.4f)),
+                _ => fundamental,
+            };
+
+            var stereoSpread = specification.Voice is SynthVoice.Arpeggio or SynthVoice.PowerSparkle
+                ? 0.06f * MathF.Sin(MathF.Tau * progress * 3.0f)
+                : 0.0f;
+            var left = sample * envelope * (1.0f + stereoSpread);
+            var right = sample * envelope * (1.0f - stereoSpread);
+            rawLeft[index] = left;
+            rawRight[index] = right;
+            maxMagnitude = MathF.Max(maxMagnitude, MathF.Max(MathF.Abs(left), MathF.Abs(right)));
+        }
+
+        var gain = maxMagnitude > 0.0001f ? specification.Amplitude / maxMagnitude : 0.0f;
+        var data = new byte[frameCount * 4];
+        for (var index = 0; index < frameCount; index++)
+        {
+            var pcmLeft = (short)Math.Clamp(
+                (int)MathF.Round(rawLeft[index] * gain * short.MaxValue),
                 short.MinValue,
                 short.MaxValue);
-            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(index * 4, 2), pcm);
-            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan((index * 4) + 2, 2), pcm);
+            var pcmRight = (short)Math.Clamp(
+                (int)MathF.Round(rawRight[index] * gain * short.MaxValue),
+                short.MinValue,
+                short.MaxValue);
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(index * 4, 2), pcmLeft);
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan((index * 4) + 2, 2), pcmRight);
         }
 
         return data;
+    }
+
+    private static float ResolveFrequency(CueSpecification specification, float progress)
+    {
+        if (specification.Voice == SynthVoice.Arpeggio)
+        {
+            var step = progress < 0.34f ? 0.0f : progress < 0.67f ? 0.5f : 1.0f;
+            return Mathf.Lerp(specification.StartFrequency, specification.EndFrequency, step);
+        }
+
+        return Mathf.Lerp(specification.StartFrequency, specification.EndFrequency, progress);
+    }
+
+    private static float NextNoise(ref uint state)
+    {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return ((state & 0xFFFFU) / 32_767.5f) - 1.0f;
+    }
+
+    private enum SynthVoice
+    {
+        Chime,
+        Pluck,
+        Arpeggio,
+        WarmDrop,
+        ImpactCrunch,
+        PowerSparkle,
     }
 
     private readonly record struct CueSpecification(
         float StartFrequency,
         float EndFrequency,
         float DurationSeconds,
-        float Amplitude)
+        float Amplitude,
+        SynthVoice Voice,
+        float HarmonicRatio,
+        float DecayPower,
+        uint Seed)
     {
         public static CueSpecification For(AudioCue cue) => cue switch
         {
-            AudioCue.Navigate => new(560.0f, 640.0f, 0.05f, 0.065f),
-            AudioCue.Confirm => new(660.0f, 880.0f, 0.07f, 0.09f),
-            AudioCue.Back => new(520.0f, 390.0f, 0.07f, 0.08f),
-            AudioCue.Pause => new(330.0f, 330.0f, 0.08f, 0.07f),
-            AudioCue.Restart => new(300.0f, 900.0f, 0.11f, 0.10f),
-            AudioCue.Achievement => new(523.0f, 1046.0f, 0.24f, 0.11f),
-            AudioCue.Food => new(740.0f, 1100.0f, 0.09f, 0.10f),
-            AudioCue.ComboTier1 => new(700.0f, 840.0f, 0.10f, 0.08f),
-            AudioCue.ComboTier2 => new(720.0f, 960.0f, 0.12f, 0.085f),
-            AudioCue.ComboTier3 => new(660.0f, 1100.0f, 0.15f, 0.095f),
-            AudioCue.ComboTier4 => new(440.0f, 1320.0f, 0.18f, 0.11f),
-            AudioCue.ComboBreak => new(600.0f, 220.0f, 0.14f, 0.08f),
-            AudioCue.Starvation => new(420.0f, 190.0f, 0.20f, 0.09f),
-            AudioCue.Collision => new(180.0f, 70.0f, 0.18f, 0.11f),
-            AudioCue.StarvationDeath => new(300.0f, 55.0f, 0.22f, 0.12f),
-            AudioCue.ShieldSpawn => new(510.0f, 760.0f, 0.14f, 0.08f),
-            AudioCue.ShieldActivate => new(580.0f, 1160.0f, 0.18f, 0.10f),
-            AudioCue.PhaseShiftActivate => new(900.0f, 450.0f, 0.17f, 0.08f),
-            AudioCue.LastStandActivate => new(240.0f, 960.0f, 0.21f, 0.11f),
-            AudioCue.SlowMoActivate => new(520.0f, 180.0f, 0.19f, 0.09f),
-            AudioCue.BoostActivate => new(420.0f, 1400.0f, 0.13f, 0.11f),
-            AudioCue.MagnetActivate => new(180.0f, 720.0f, 0.16f, 0.09f),
-            AudioCue.BaitActivate => new(1100.0f, 880.0f, 0.12f, 0.075f),
-            AudioCue.GluttonyActivate => new(780.0f, 520.0f, 0.15f, 0.10f),
-            AudioCue.SegmentDetachActivate => new(1200.0f, 240.0f, 0.20f, 0.11f),
-            AudioCue.ShieldExpire => new(620.0f, 310.0f, 0.16f, 0.07f),
-            AudioCue.ShieldBreak => new(980.0f, 180.0f, 0.22f, 0.11f),
-            AudioCue.PowerSpawn => new(480.0f, 720.0f, 0.13f, 0.08f),
-            AudioCue.PowerExpire => new(560.0f, 280.0f, 0.14f, 0.07f),
-            AudioCue.PowerRecovery => new(360.0f, 920.0f, 0.22f, 0.12f),
-            AudioCue.Victory => new(440.0f, 1320.0f, 0.24f, 0.10f),
+            AudioCue.Navigate => new(580.0f, 680.0f, 0.05f, 0.068f, SynthVoice.Chime, 2.0f, 1.4f, 0x101U),
+            AudioCue.Confirm => new(660.0f, 990.0f, 0.07f, 0.09f, SynthVoice.Pluck, 1.5f, 1.1f, 0x102U),
+            AudioCue.Back => new(520.0f, 360.0f, 0.07f, 0.08f, SynthVoice.WarmDrop, 1.5f, 1.3f, 0x103U),
+            AudioCue.Pause => new(392.0f, 330.0f, 0.08f, 0.072f, SynthVoice.Chime, 2.0f, 1.5f, 0x104U),
+            AudioCue.Restart => new(330.0f, 880.0f, 0.11f, 0.10f, SynthVoice.Arpeggio, 2.0f, 0.9f, 0x105U),
+            AudioCue.Achievement => new(523.25f, 1046.5f, 0.24f, 0.11f, SynthVoice.Arpeggio, 1.5f, 0.8f, 0x106U),
+            AudioCue.Food => new(740.0f, 1110.0f, 0.09f, 0.10f, SynthVoice.Pluck, 2.0f, 1.35f, 0x107U),
+            AudioCue.ComboTier1 => new(587.33f, 880.0f, 0.10f, 0.082f, SynthVoice.Arpeggio, 1.5f, 1.0f, 0x108U),
+            AudioCue.ComboTier2 => new(659.25f, 987.77f, 0.12f, 0.088f, SynthVoice.Arpeggio, 1.5f, 0.95f, 0x109U),
+            AudioCue.ComboTier3 => new(783.99f, 1174.66f, 0.15f, 0.096f, SynthVoice.Arpeggio, 2.0f, 0.9f, 0x10AU),
+            AudioCue.ComboTier4 => new(880.0f, 1760.0f, 0.18f, 0.11f, SynthVoice.PowerSparkle, 1.5f, 0.85f, 0x10BU),
+            AudioCue.ComboBreak => new(540.0f, 210.0f, 0.14f, 0.082f, SynthVoice.WarmDrop, 1.25f, 1.2f, 0x10CU),
+            AudioCue.Starvation => new(420.0f, 190.0f, 0.20f, 0.092f, SynthVoice.WarmDrop, 1.41f, 1.1f, 0x10DU),
+            AudioCue.Collision => new(190.0f, 65.0f, 0.18f, 0.112f, SynthVoice.ImpactCrunch, 1.33f, 1.4f, 0x10EU),
+            AudioCue.StarvationDeath => new(310.0f, 55.0f, 0.22f, 0.116f, SynthVoice.WarmDrop, 1.18f, 1.25f, 0x10FU),
+            AudioCue.ShieldSpawn => new(510.0f, 765.0f, 0.14f, 0.082f, SynthVoice.PowerSparkle, 2.0f, 1.1f, 0x110U),
+            AudioCue.ShieldActivate => new(587.33f, 1174.66f, 0.18f, 0.102f, SynthVoice.PowerSparkle, 1.5f, 0.95f, 0x111U),
+            AudioCue.PhaseShiftActivate => new(920.0f, 460.0f, 0.17f, 0.084f, SynthVoice.PowerSparkle, 2.5f, 1.0f, 0x112U),
+            AudioCue.LastStandActivate => new(261.63f, 1046.5f, 0.21f, 0.11f, SynthVoice.Arpeggio, 2.0f, 0.85f, 0x113U),
+            AudioCue.SlowMoActivate => new(520.0f, 175.0f, 0.19f, 0.092f, SynthVoice.WarmDrop, 1.5f, 1.05f, 0x114U),
+            AudioCue.BoostActivate => new(440.0f, 1480.0f, 0.13f, 0.11f, SynthVoice.Pluck, 2.0f, 0.8f, 0x115U),
+            AudioCue.MagnetActivate => new(220.0f, 740.0f, 0.16f, 0.092f, SynthVoice.PowerSparkle, 1.75f, 0.95f, 0x116U),
+            AudioCue.BaitActivate => new(1120.0f, 840.0f, 0.12f, 0.078f, SynthVoice.Pluck, 2.25f, 1.3f, 0x117U),
+            AudioCue.GluttonyActivate => new(780.0f, 520.0f, 0.15f, 0.10f, SynthVoice.Pluck, 1.5f, 1.1f, 0x118U),
+            AudioCue.SegmentDetachActivate => new(1180.0f, 230.0f, 0.20f, 0.11f, SynthVoice.ImpactCrunch, 2.0f, 1.2f, 0x119U),
+            AudioCue.ShieldExpire => new(620.0f, 310.0f, 0.16f, 0.072f, SynthVoice.WarmDrop, 2.0f, 1.3f, 0x11AU),
+            AudioCue.ShieldBreak => new(980.0f, 170.0f, 0.22f, 0.112f, SynthVoice.ImpactCrunch, 1.85f, 1.35f, 0x11BU),
+            AudioCue.PowerSpawn => new(493.88f, 739.99f, 0.13f, 0.082f, SynthVoice.Chime, 2.0f, 1.05f, 0x11CU),
+            AudioCue.PowerExpire => new(560.0f, 280.0f, 0.14f, 0.072f, SynthVoice.WarmDrop, 1.5f, 1.35f, 0x11DU),
+            AudioCue.PowerRecovery => new(392.0f, 987.77f, 0.22f, 0.115f, SynthVoice.Arpeggio, 1.5f, 0.85f, 0x11EU),
+            AudioCue.Victory => new(523.25f, 1567.98f, 0.24f, 0.105f, SynthVoice.Arpeggio, 2.0f, 0.75f, 0x11FU),
             _ => throw new ArgumentOutOfRangeException(nameof(cue), cue, "Unknown audio cue."),
         };
     }
