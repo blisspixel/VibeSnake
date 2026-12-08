@@ -95,12 +95,16 @@ public sealed record AgentPassportDocumentV1(
 
     public bool IsWellFormed()
     {
-        if (!string.Equals(Schema, Contract, StringComparison.Ordinal)
+        if (Records is null
+            || RecordedReceiptHashes is null
+            || !string.Equals(Schema, Contract, StringComparison.Ordinal)
             || SchemaVersion != CurrentSchemaVersion
             || Capacity != MaximumRecords
             || Records.Count > MaximumRecords
             || Records.Any(record =>
-                record.ReceiptHashes.Count > MaximumRecordedReceiptsPerAgent)
+                record is null
+                || record.ReceiptHashes is null
+                || record.ReceiptHashes.Count > MaximumRecordedReceiptsPerAgent)
             || !Records.All(record => record.IsSelfConsistent())
             || Records
                 .Select(record => record.AgentId)
@@ -193,12 +197,14 @@ public sealed class AgentPassportStore
     public const string FileName = "agent_passports.json";
     public const string TemporaryFileName = "agent_passports.json.tmp";
     public const string CorruptFileExtension = ".corrupt.json";
+    public const string LockFileName = "agent_passports.lock";
     public const int MaximumQuarantineSlots = 16;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         WriteIndented = true,
+        RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
@@ -351,7 +357,7 @@ public sealed class AgentPassportStore
             {
                 return Refused(
                     AgentPassportWriteCode.StoreUnavailable,
-                    "The passport store could not be written: " + exception.Message,
+                    "The passport store could not be written.",
                     loaded,
                     receipt.Passport.AgentId);
             }
@@ -443,7 +449,7 @@ public sealed class AgentPassportStore
             {
                 return new AgentPassportForgetResultV1(
                     AgentPassportForgetCode.StoreUnavailable,
-                    "The passport store could not be written: " + exception.Message,
+                    "The passport store could not be written.",
                     Array.Empty<AgentPassportDropV1>(),
                     loaded.Recovered,
                     loaded.BytesUsed,
@@ -500,25 +506,31 @@ public sealed class AgentPassportStore
         AgentPassportDocumentV1? loaded = null;
         var storedBytes = 0;
         var storedSchemaVersion = 0;
+        var wellFormed = false;
         try
         {
-            if (new FileInfo(path).Length <= AgentPassportDocumentV1.MaximumBytes)
+            if (!IsReparsePoint(_directory) && !IsReparsePoint(path))
             {
-                var bytes = File.ReadAllBytes(path);
-                storedBytes = bytes.Length;
-                storedSchemaVersion = ReadSchemaVersion(bytes);
-                loaded = JsonSerializer.Deserialize<AgentPassportDocumentV1>(
-                    bytes,
-                    SerializerOptions);
+                var bytes = ReadBoundedBytes(path, AgentPassportDocumentV1.MaximumBytes);
+                if (bytes is not null)
+                {
+                    storedBytes = bytes.Length;
+                    storedSchemaVersion = ReadSchemaVersion(bytes);
+                    loaded = JsonSerializer.Deserialize<AgentPassportDocumentV1>(
+                        bytes,
+                        SerializerOptions);
+                    wellFormed = loaded is not null && loaded.IsWellFormed();
+                }
             }
         }
         catch (Exception exception) when (
-            exception is JsonException or IOException or UnauthorizedAccessException)
+            exception is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             loaded = null;
+            wellFormed = false;
         }
 
-        if (loaded is not null && loaded.IsWellFormed())
+        if (loaded is not null && wellFormed)
         {
             return new LoadedDocument(
                 loaded,
@@ -585,9 +597,100 @@ public sealed class AgentPassportStore
     private void WriteAtomicLocked(byte[] payload)
     {
         Directory.CreateDirectory(_directory);
-        var temporary = Path.Combine(_directory, TemporaryFileName);
-        File.WriteAllBytes(temporary, payload);
-        File.Move(temporary, DocumentPath, overwrite: true);
+        if (IsReparsePoint(_directory) || IsReparsePoint(DocumentPath))
+        {
+            throw new IOException("Refusing to write through a symbolic link or junction.");
+        }
+
+        var lockPath = Path.Combine(_directory, LockFileName);
+        if (IsReparsePoint(lockPath))
+        {
+            throw new IOException("Refusing to lock through a symbolic link or junction.");
+        }
+
+        using var fileLock = new FileStream(
+            lockPath,
+            FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,
+            FileShare.None);
+        var temporary = Path.Combine(_directory, $"{TemporaryFileName}-{Guid.NewGuid():N}");
+        try
+        {
+            using (var stream = new FileStream(
+                temporary,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                4096,
+                FileOptions.WriteThrough))
+            {
+                stream.Write(payload);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, DocumentPath, overwrite: true);
+        }
+        catch
+        {
+            TryDeleteTemporary(temporary);
+            throw;
+        }
+    }
+
+    private static byte[]? ReadBoundedBytes(string path, int maximumBytes)
+    {
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read);
+        if (stream.CanSeek && stream.Length > maximumBytes)
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[Math.Min(16_384, maximumBytes + 1)];
+        var total = 0;
+        while (true)
+        {
+            var remaining = maximumBytes - total + 1;
+            var toRead = Math.Min(chunk.Length, remaining);
+            var read = stream.Read(chunk, 0, toRead);
+            if (read == 0)
+            {
+                return buffer.ToArray();
+            }
+
+            total += read;
+            if (total > maximumBytes)
+            {
+                return null;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+    }
+
+    private static bool IsReparsePoint(string path) =>
+        (File.Exists(path) || Directory.Exists(path))
+        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
+    private static void TryDeleteTemporary(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static byte[] Serialize(AgentPassportDocumentV1 document) =>

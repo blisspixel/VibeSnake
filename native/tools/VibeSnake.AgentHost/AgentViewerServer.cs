@@ -21,6 +21,8 @@ public sealed record AgentViewerConnectionV1(
 internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
 {
     public const int MaximumTokenBytes = 128;
+    private const int MaximumHandshakeAttempts = 4;
+    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(5);
     public const string ViewerRetentionPolicy =
         "One local same-user viewer may attach with the one-time capability while this host retains the match. Only the newest unsent frame is retained; sequence gaps expose coalesced earlier updates. The verified replay remains canonical accepted-step history, while a verified Signal School outcome separately binds bounded attempt evidence.";
 
@@ -88,17 +90,23 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
         _disposed = true;
         _frames.Writer.TryComplete();
         _shutdown.Cancel();
+        var completed = false;
         try
         {
-            _serverTask.Wait(TimeSpan.FromSeconds(1));
+            completed = _serverTask.Wait(TimeSpan.FromSeconds(1));
         }
         catch (AggregateException exception) when (
             exception.InnerExceptions.All(item => item is OperationCanceledException))
         {
+            completed = true;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(_accessTokenBytes);
+            if (completed)
+            {
+                CryptographicOperations.ZeroMemory(_accessTokenBytes);
+            }
+
             _shutdown.Dispose();
         }
     }
@@ -114,6 +122,7 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
+        var expectedToken = _accessTokenBytes.ToArray();
         try
         {
             await using var pipe = new NamedPipeServerStream(
@@ -122,10 +131,43 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
                 maxNumberOfServerInstances: 1,
                 PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
-            var suppliedToken = await ReadTokenAsync(pipe, cancellationToken).ConfigureAwait(false);
-            if (suppliedToken is null
-                || !CryptographicOperations.FixedTimeEquals(suppliedToken, _accessTokenBytes))
+
+            var authenticated = false;
+            for (var attempt = 0; attempt < MaximumHandshakeAttempts; attempt++)
+            {
+                await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+                byte[]? suppliedToken = null;
+                try
+                {
+                    using var handshakeTimeout = CancellationTokenSource.CreateLinkedTokenSource(
+                        cancellationToken);
+                    handshakeTimeout.CancelAfter(HandshakeTimeout);
+                    suppliedToken = await ReadTokenAsync(pipe, handshakeTimeout.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    suppliedToken = null;
+                }
+                catch (IOException)
+                {
+                    suppliedToken = null;
+                }
+
+                if (suppliedToken is not null
+                    && CryptographicOperations.FixedTimeEquals(suppliedToken, expectedToken))
+                {
+                    authenticated = true;
+                    break;
+                }
+
+                if (pipe.IsConnected)
+                {
+                    pipe.Disconnect();
+                }
+            }
+
+            if (!authenticated)
             {
                 return;
             }
@@ -143,6 +185,10 @@ internal sealed class AgentViewerServer : IAgentViewerSink, IDisposable
                 or OperationCanceledException
                 or ObjectDisposedException)
         {
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(expectedToken);
         }
     }
 

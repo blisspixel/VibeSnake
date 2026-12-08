@@ -133,7 +133,12 @@ if (-not $executableLine) {
 }
 
 $godotExecutable = $executableLine.Substring("GodotExecutable=".Length)
-& $dotnetExecutable build (Join-Path $repositoryRoot "game/VibeSnake.Game.sln") --nologo
+$gameSolution = Join-Path $repositoryRoot "game/VibeSnake.Game.sln"
+& $dotnetExecutable restore $gameSolution --locked-mode --nologo
+if ($LASTEXITCODE -ne 0) {
+    throw "The native game locked dependency restore failed."
+}
+& $dotnetExecutable build $gameSolution --no-restore --nologo
 if ($LASTEXITCODE -ne 0) {
     throw "The native game build failed."
 }

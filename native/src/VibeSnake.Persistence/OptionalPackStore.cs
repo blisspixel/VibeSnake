@@ -126,7 +126,7 @@ public sealed class OptionalPackStore
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         _packsRoot = Path.Combine(userDataRoot, PacksDirectoryName);
         _removedRoot = Path.Combine(_packsRoot, RemovedDirectoryName);
-        _pathComparison = OperatingSystem.IsWindows()
+        _pathComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
     }
@@ -145,6 +145,8 @@ public sealed class OptionalPackStore
         ArgumentNullException.ThrowIfNull(inventory);
         if (string.IsNullOrWhiteSpace(absoluteArchivePath)
             || !Path.IsPathFullyQualified(absoluteArchivePath)
+            || absoluteArchivePath.StartsWith(@"\\", StringComparison.Ordinal)
+            || absoluteArchivePath.StartsWith("//", StringComparison.Ordinal)
             || !absoluteArchivePath.EndsWith(".vibesnake-pack.zip", StringComparison.OrdinalIgnoreCase))
         {
             return InstallFailure(
@@ -703,6 +705,10 @@ public sealed class OptionalPackStore
     {
         RejectReparsePoint(directory, "Optional pack directory");
         var manifestPath = ResolveChildPath(directory, ManifestFileName);
+        if (File.Exists(manifestPath) || Directory.Exists(manifestPath))
+        {
+            RejectReparsePoint(manifestPath, "Optional pack manifest");
+        }
         var manifest = ContentPackManifest.CheckCanonicalFile(manifestPath, inventory);
         if (manifest.Kind != ContentPackKind.Radio)
         {
@@ -725,13 +731,7 @@ public sealed class OptionalPackStore
         foreach (var entry in manifest.Files)
         {
             var fullPath = files[entry.Path];
-            var info = new FileInfo(fullPath);
-            if (info.Length != entry.Bytes)
-            {
-                throw new InvalidDataException(
-                    $"Installed optional pack file size mismatch: {entry.Id}.");
-            }
-            totalPayloadBytes = checked(totalPayloadBytes + info.Length);
+            RejectReparsePoint(fullPath, "Optional pack file");
             using var stream = new FileStream(
                 fullPath,
                 FileMode.Open,
@@ -739,7 +739,13 @@ public sealed class OptionalPackStore
                 FileShare.Read,
                 65_536,
                 FileOptions.SequentialScan);
-            var sha256 = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            if (stream.Length != entry.Bytes)
+            {
+                throw new InvalidDataException(
+                    $"Installed optional pack file size mismatch: {entry.Id}.");
+            }
+            totalPayloadBytes = checked(totalPayloadBytes + entry.Bytes);
+            var sha256 = ComputeExactBoundedSha256(stream, entry.Bytes, entry.Id);
             if (sha256 != entry.Sha256)
             {
                 throw new InvalidDataException(
@@ -762,6 +768,7 @@ public sealed class OptionalPackStore
         string? stagingPack = null;
         try
         {
+            RejectReparsePoint(archivePath, "Optional pack archive");
             using var archiveStream = new FileStream(
                 archivePath,
                 FileMode.Open,
@@ -769,6 +776,11 @@ public sealed class OptionalPackStore
                 FileShare.Read,
                 65_536,
                 FileOptions.SequentialScan);
+            if (!ContentPackBudgets.IsWithinRadioStationCompressedBudget(archiveStream.Length))
+            {
+                throw new InvalidDataException(
+                    "Optional pack archive exceeds the compressed-size budget.");
+            }
             using var archive = new ZipArchive(
                 archiveStream,
                 ZipArchiveMode.Read,
@@ -794,9 +806,11 @@ public sealed class OptionalPackStore
                         "Optional pack archive contains an unsafe, duplicate, or directory entry.");
                 }
                 var unixFileType = (entry.ExternalAttributes >> 16) & 0xF000;
-                if (unixFileType == 0xA000)
+                var windowsReparseAttribute = (entry.ExternalAttributes & 0x0400) != 0;
+                if ((unixFileType != 0 && unixFileType != 0x8000) || windowsReparseAttribute)
                 {
-                    throw new InvalidDataException("Optional pack archive cannot contain symbolic links.");
+                    throw new InvalidDataException(
+                        "Optional pack archive cannot contain symbolic links or special files.");
                 }
             }
 
@@ -920,6 +934,7 @@ public sealed class OptionalPackStore
             {
                 try
                 {
+                    RejectReparsePoint(stagingPack, "Optional pack staging directory");
                     Directory.Delete(stagingPack, recursive: true);
                 }
                 catch (Exception exception) when (
@@ -1042,13 +1057,56 @@ public sealed class OptionalPackStore
                 FileShare.None,
                 1,
                 FileOptions.WriteThrough);
-            RejectReparsePoint(path, "Optional pack store lock");
-            return stream;
+            try
+            {
+                RejectReparsePoint(path, "Optional pack store lock");
+                return stream;
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
         }
         catch (IOException exception)
         {
             throw new IOException("Optional pack store is busy.", exception);
         }
+    }
+
+    private static string ComputeExactBoundedSha256(
+        Stream stream,
+        long expectedBytes,
+        string entryId)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[65_536];
+        long total = 0;
+        while (true)
+        {
+            var read = stream.Read(buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            total = checked(total + read);
+            if (total > expectedBytes)
+            {
+                throw new InvalidDataException(
+                    $"Installed optional pack file size mismatch: {entryId}.");
+            }
+
+            hash.AppendData(buffer, 0, read);
+        }
+
+        if (total != expectedBytes)
+        {
+            throw new InvalidDataException(
+                $"Installed optional pack file size mismatch: {entryId}.");
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
     private (FileStream? OperationLock, OptionalPackQuarantineResult? Failure)

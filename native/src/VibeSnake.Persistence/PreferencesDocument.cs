@@ -499,7 +499,13 @@ public sealed class PreferencesStore
 
         try
         {
-            return PreferencesDocument.Read(File.ReadAllText(PreferencesPath));
+            return PreferencesDocument.Read(ProfileDocumentWriter.ReadBoundedUtf8(PreferencesPath));
+        }
+        catch (InvalidDataException exception)
+        {
+            return new PreferencesLoadResult(
+                PreferencesLoadCode.InvalidJson,
+                exception.Message);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -512,8 +518,13 @@ public sealed class PreferencesStore
     public void Save(PreferencesDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        EnsureExistingSchemaCanBeReplaced();
         _writeOperations.CreateDirectory(UserDataRoot);
+        ProfileDocumentWriter.RejectReparsePoint(UserDataRoot);
+        ProfileDocumentWriter.RejectReparsePoint(PreferencesPath);
+        using var fileLock = ProfileDocumentWriter.AcquireLockIfPhysical(
+            PreferencesPath,
+            _writeOperations);
+        EnsureExistingSchemaCanBeReplaced();
         var payload = document.Clamped() with { SchemaVersion = PreferencesDocument.CurrentSchemaVersion };
         var temporaryPath = PreferencesPath + $".tmp-{Guid.NewGuid():N}";
         try
@@ -551,9 +562,9 @@ public sealed class PreferencesStore
         JsonDocument existing;
         try
         {
-            existing = JsonDocument.Parse(File.ReadAllText(PreferencesPath));
+            existing = JsonDocument.Parse(ProfileDocumentWriter.ReadBoundedUtf8(PreferencesPath));
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidDataException)
         {
             // Explicit settings recovery may replace malformed JSON, but a
             // readable schema declaration must never be lost through precedence.

@@ -216,7 +216,14 @@ public sealed record AgentPassportRecordV1(
     /// cannot exist twice or under an unknown identifier.
     /// </summary>
     public bool IsSelfConsistent() =>
-        string.Equals(Schema, Contract, StringComparison.Ordinal)
+        PolicyVersions is not null
+        && DivisionIds is not null
+        && Styles is not null
+        && Lessons is not null
+        && Rivals is not null
+        && Milestones is not null
+        && ReceiptHashes is not null
+        && string.Equals(Schema, Contract, StringComparison.Ordinal)
         && !string.IsNullOrWhiteSpace(AgentId)
         && Exhibitions > 0
         && PolicyVersions.Count is > 0 and <= MaximumTrackedPolicyVersions
@@ -230,10 +237,12 @@ public sealed record AgentPassportRecordV1(
             .Distinct(StringComparer.Ordinal)
             .Count() == DivisionIds.Count
         && Styles.All(style =>
-            string.Equals(style.Schema, AgentPassportStyleRecordV1.Contract, StringComparison.Ordinal)
+            style is not null
+            && string.Equals(style.Schema, AgentPassportStyleRecordV1.Contract, StringComparison.Ordinal)
             && !string.IsNullOrWhiteSpace(style.StyleContractId)
             && style.Exhibitions > 0
             && style.Exhibitions <= Exhibitions
+            && style.AllThresholdsReached >= 0
             && style.AllThresholdsReached <= style.Exhibitions
             && style.BestThresholdsReached is >= 0 and <= 2)
         && Styles
@@ -241,10 +250,12 @@ public sealed record AgentPassportRecordV1(
             .Distinct(StringComparer.Ordinal)
             .Count() == Styles.Count
         && Lessons.All(lesson =>
-            string.Equals(lesson.Schema, AgentPassportLessonRecordV1.Contract, StringComparison.Ordinal)
+            lesson is not null
+            && string.Equals(lesson.Schema, AgentPassportLessonRecordV1.Contract, StringComparison.Ordinal)
             && !string.IsNullOrWhiteSpace(lesson.LessonId)
             && lesson.Exhibitions > 0
             && lesson.Exhibitions <= Exhibitions
+            && lesson.AllRequirementsSatisfied >= 0
             && lesson.AllRequirementsSatisfied <= lesson.Exhibitions
             && lesson.BestRequirementsSatisfied is >= 0 and <= 2)
         && Lessons
@@ -252,18 +263,23 @@ public sealed record AgentPassportRecordV1(
             .Distinct(StringComparer.Ordinal)
             .Count() == Lessons.Count
         && Rivals.All(rival =>
-            string.Equals(rival.Schema, AgentPassportRivalRecordV1.Contract, StringComparison.Ordinal)
+            rival is not null
+            && string.Equals(rival.Schema, AgentPassportRivalRecordV1.Contract, StringComparison.Ordinal)
             && !string.IsNullOrWhiteSpace(rival.RivalPersonalityId)
             && rival.Faced > 0
             && rival.Faced <= Exhibitions
-            && rival.Ahead + rival.Level + rival.Behind == rival.Faced)
+            && rival.Ahead >= 0
+            && rival.Level >= 0
+            && rival.Behind >= 0
+            && (long)rival.Ahead + rival.Level + rival.Behind == rival.Faced)
         && Rivals
             .Select(rival => rival.RivalPersonalityId)
             .Distinct(StringComparer.Ordinal)
             .Count() == Rivals.Count
         && Milestones.Count <= AgentPassportMilestoneV1.All.Count
         && Milestones.All(milestone =>
-            string.Equals(milestone.Schema, AgentPassportMilestoneV1.Contract, StringComparison.Ordinal)
+            milestone is not null
+            && string.Equals(milestone.Schema, AgentPassportMilestoneV1.Contract, StringComparison.Ordinal)
             && AgentPassportMilestoneV1.All.Contains(milestone.MilestoneId)
             && !string.IsNullOrWhiteSpace(milestone.ReceiptHash)
             && !string.IsNullOrWhiteSpace(milestone.RouteIdentityHash))

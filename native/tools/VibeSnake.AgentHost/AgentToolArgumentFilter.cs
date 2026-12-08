@@ -111,8 +111,12 @@ internal static class AgentToolArgumentFilter
             ["get_exhibition_story"] = new(
                 [Text("receiptHash", Identifier("an archived receipt identity"))],
                 []),
-            ["get_qualification_report"] = new([], [NullableText("agentId")]),
-            ["forget_exhibition"] = new([], [NullableText("receiptHash")]),
+            ["get_qualification_report"] = new(
+                [],
+                [NullableText("agentId", Identifier("a recorded agent identity"))]),
+            ["forget_exhibition"] = new(
+                [],
+                [NullableText("receiptHash", Identifier("an archived receipt identity"))]),
             ["record_passport"] = new(
                 [],
                 [
@@ -123,7 +127,9 @@ internal static class AgentToolArgumentFilter
             ["list_passports"] = new(
                 [],
                 [NullableText("agentId", Identifier("a recorded agent identity"))]),
-            ["forget_passport"] = new([], [NullableText("agentId")]),
+            ["forget_passport"] = new(
+                [],
+                [NullableText("agentId", Identifier("a recorded agent identity"))]),
         };
 
     public static McpRequestFilter<CallToolRequestParams, CallToolResult> Create(
@@ -448,7 +454,7 @@ internal static class AgentToolArgumentFilter
     private static ArgumentValueContract AtLeast(int minimum) =>
         new(
             $"an integer of {minimum.ToString(CultureInfo.InvariantCulture)} or more",
-            value => value.TryGetInt64(out var number) && number >= minimum);
+            value => value.TryGetInt32(out var number) && number >= minimum);
 
     private static string DescribeValue(JsonElement value) => value.ValueKind switch
     {
@@ -480,8 +486,25 @@ internal static class AgentToolArgumentFilter
             : text;
     }
 
-    private static string FormatNames(IEnumerable<string> names) =>
-        string.Join(", ", names.Select(name => JsonSerializer.Serialize(name)));
+    private static string FormatNames(IEnumerable<string> names)
+    {
+        const int MaximumListedNames = 16;
+        const int MaximumNameLength = 64;
+        var list = names as string[] ?? names.ToArray();
+        var formatted = list
+            .Take(MaximumListedNames)
+            .Select(name =>
+            {
+                var truncated = name.Length > MaximumNameLength
+                    ? string.Concat(name.AsSpan(0, MaximumNameLength), "...")
+                    : name;
+                return JsonSerializer.Serialize(truncated);
+            });
+        var joined = string.Join(", ", formatted);
+        return list.Length > MaximumListedNames
+            ? $"{joined}, and {(list.Length - MaximumListedNames).ToString(CultureInfo.InvariantCulture)} more"
+            : joined;
+    }
 
     // A tool with no optional arguments says so, because an empty list reads
     // like truncated output rather than a closed contract.

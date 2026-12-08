@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,7 +9,9 @@ namespace VibeSnake.AgentHost;
 internal static class LegacyInitializeRejectionFilter
 {
     internal const int UnsupportedProtocolVersionErrorCode = -32022;
+    internal const int MaximumProtocolVersionLength = 64;
     private const int MaximumTrackedRequests = 64;
+    private const int MaximumRequestIdKeyLength = 128;
 
     public static void Register(
         IMcpMessageFilterBuilder filters,
@@ -18,19 +20,34 @@ internal static class LegacyInitializeRejectionFilter
         ArgumentNullException.ThrowIfNull(filters);
         ArgumentException.ThrowIfNullOrWhiteSpace(supportedProtocolVersion);
 
-        var pending = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        var gate = new object();
+        var pending = new Dictionary<string, string>(StringComparer.Ordinal);
+        var order = new Queue<string>();
         filters.AddIncomingFilter(next => async (context, cancellationToken) =>
         {
             if (context.JsonRpcMessage is JsonRpcRequest request
                 && string.Equals(request.Method, "initialize", StringComparison.Ordinal)
                 && TryReadRequestedProtocolVersion(request, out var requestedVersion))
             {
-                if (pending.Count >= MaximumTrackedRequests)
+                var key = RequestIdKey(request.Id);
+                if (key is not null)
                 {
-                    pending.Clear();
-                }
+                    lock (gate)
+                    {
+                        if (!pending.ContainsKey(key))
+                        {
+                            while (pending.Count >= MaximumTrackedRequests && order.Count > 0)
+                            {
+                                var oldest = order.Dequeue();
+                                pending.Remove(oldest);
+                            }
 
-                pending[RequestIdKey(request.Id)] = requestedVersion;
+                            order.Enqueue(key);
+                        }
+
+                        pending[key] = requestedVersion;
+                    }
+                }
             }
 
             await next(context, cancellationToken).ConfigureAwait(false);
@@ -38,23 +55,35 @@ internal static class LegacyInitializeRejectionFilter
 
         filters.AddOutgoingFilter(next => async (context, cancellationToken) =>
         {
-            if (context.JsonRpcMessage is JsonRpcMessageWithId response
-                && pending.TryRemove(RequestIdKey(response.Id), out var requestedVersion)
-                && response is JsonRpcError error
-                && error.Error.Code == UnsupportedProtocolVersionErrorCode)
+            if (context.JsonRpcMessage is JsonRpcMessageWithId response)
             {
-                error.Error = new JsonRpcErrorDetail
+                string? requestedVersion = null;
+                var key = RequestIdKey(response.Id);
+                if (key is not null)
                 {
-                    Code = UnsupportedProtocolVersionErrorCode,
-                    Message = FormatRejectionMessage(
-                        requestedVersion,
-                        supportedProtocolVersion),
-                    Data = new JsonObject
+                    lock (gate)
                     {
-                        ["supported"] = new JsonArray(supportedProtocolVersion),
-                        ["requested"] = requestedVersion,
-                    },
-                };
+                        pending.Remove(key, out requestedVersion);
+                    }
+                }
+
+                if (requestedVersion is not null
+                    && response is JsonRpcError error
+                    && error.Error.Code == UnsupportedProtocolVersionErrorCode)
+                {
+                    error.Error = new JsonRpcErrorDetail
+                    {
+                        Code = UnsupportedProtocolVersionErrorCode,
+                        Message = FormatRejectionMessage(
+                            requestedVersion,
+                            supportedProtocolVersion),
+                        Data = new JsonObject
+                        {
+                            ["supported"] = new JsonArray(supportedProtocolVersion),
+                            ["requested"] = requestedVersion,
+                        },
+                    };
+                }
             }
 
             await next(context, cancellationToken).ConfigureAwait(false);
@@ -63,10 +92,13 @@ internal static class LegacyInitializeRejectionFilter
 
     internal static string FormatRejectionMessage(
         string requestedProtocolVersion,
-        string supportedProtocolVersion) =>
-        $"Protocol version '{requestedProtocolVersion}' is not supported; "
-        + $"this host uses stateless MCP '{supportedProtocolVersion}' without an "
-        + "'initialize' handshake. Use 'server/discover' and per-request metadata instead.";
+        string supportedProtocolVersion)
+    {
+        var sanitized = SanitizeProtocolVersion(requestedProtocolVersion);
+        return $"Protocol version '{sanitized}' is not supported; "
+            + $"this host uses stateless MCP '{supportedProtocolVersion}' without an "
+            + "'initialize' handshake. Use 'server/discover' and per-request metadata instead.";
+    }
 
     internal static bool TryReadRequestedProtocolVersion(
         JsonRpcRequest request,
@@ -79,14 +111,40 @@ internal static class LegacyInitializeRejectionFilter
             && value.TryGetValue<string>(out var text)
             && !string.IsNullOrWhiteSpace(text))
         {
-            protocolVersion = text;
-            return true;
+            protocolVersion = SanitizeProtocolVersion(text);
+            return protocolVersion.Length > 0;
         }
 
         protocolVersion = string.Empty;
         return false;
     }
 
-    private static string RequestIdKey(RequestId id) =>
-        JsonSerializer.Serialize(id);
+    internal static string SanitizeProtocolVersion(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(Math.Min(text.Length, MaximumProtocolVersionLength));
+        foreach (var ch in text)
+        {
+            if (ch is >= (char)0x20 and <= (char)0x7E)
+            {
+                builder.Append(ch);
+                if (builder.Length == MaximumProtocolVersionLength)
+                {
+                    break;
+                }
+            }
+        }
+
+        return builder.ToString().Trim();
+    }
+
+    private static string? RequestIdKey(RequestId id)
+    {
+        var key = JsonSerializer.Serialize(id);
+        return key.Length <= MaximumRequestIdKeyLength ? key : null;
+    }
 }

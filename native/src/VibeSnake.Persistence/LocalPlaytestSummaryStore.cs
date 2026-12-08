@@ -615,14 +615,16 @@ public sealed class LocalPlaytestSummaryStore
 
         try
         {
-            if (new FileInfo(StorePath).Length > LocalPlaytestSummaryDocument.MaximumDocumentBytes)
-            {
-                return new LocalPlaytestLoadResult(
-                    LocalPlaytestLoadCode.InvalidDocument,
-                    "Local playtest summary document exceeds its byte limit.");
-            }
-
-            return LocalPlaytestSummaryDocument.Read(File.ReadAllText(StorePath));
+            var payload = ProfileDocumentWriter.ReadBoundedUtf8(
+                StorePath,
+                LocalPlaytestSummaryDocument.MaximumDocumentBytes);
+            return LocalPlaytestSummaryDocument.Read(payload);
+        }
+        catch (InvalidDataException)
+        {
+            return new LocalPlaytestLoadResult(
+                LocalPlaytestLoadCode.InvalidDocument,
+                "Local playtest summary document exceeds its byte limit or is not valid UTF-8.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -703,10 +705,17 @@ public sealed class LocalPlaytestSummaryStore
             File.Delete(StorePath);
         }
 
-        var temporaryStorePath = StorePath + ".tmp";
-        if (File.Exists(temporaryStorePath))
+        var storeDirectory = Path.GetDirectoryName(StorePath);
+        if (storeDirectory is not null && Directory.Exists(storeDirectory))
         {
-            File.Delete(temporaryStorePath);
+            var storeName = Path.GetFileName(StorePath);
+            foreach (var path in Directory.EnumerateFiles(
+                storeDirectory,
+                storeName + ".tmp*",
+                SearchOption.TopDirectoryOnly))
+            {
+                File.Delete(path);
+            }
         }
 
         var exportFilesDeleted = 0;
@@ -721,10 +730,9 @@ public sealed class LocalPlaytestSummaryStore
                 exportFilesDeleted++;
             }
 
-
             foreach (var path in Directory.EnumerateFiles(
                 ExportDirectory,
-                "playtest-summaries_*.json.tmp",
+                "playtest-summaries_*.json.tmp*",
                 SearchOption.TopDirectoryOnly))
             {
                 File.Delete(path);

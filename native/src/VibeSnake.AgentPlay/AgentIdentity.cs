@@ -29,7 +29,7 @@ public static class AgentAccentCatalog
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         return All.SingleOrDefault(value => string.Equals(value.Id, id, StringComparison.Ordinal))
-            ?? throw new ArgumentException($"Unknown agent accent {id}.", nameof(id));
+            ?? throw new ArgumentException("Unknown agent accent.", nameof(id));
     }
 }
 
@@ -62,7 +62,7 @@ public sealed record AgentPassportV4
         AgentMatchOptions.ValidateToken(policyVersion, 64, nameof(policyVersion));
         ValidateDisplayName(displayName);
         _ = CosmeticSetCatalog.Find(avatarId)
-            ?? throw new ArgumentException($"Unknown agent avatar {avatarId}.", nameof(avatarId));
+            ?? throw new ArgumentException("Unknown agent avatar.", nameof(avatarId));
         _ = AgentAccentCatalog.Get(accentId);
         _ = StationIdentityCatalog.Get(stationId);
         if (observationProfile != SymbolicStepObservationProfile)

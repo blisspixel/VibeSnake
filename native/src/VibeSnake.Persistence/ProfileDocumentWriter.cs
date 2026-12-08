@@ -5,6 +5,11 @@ namespace VibeSnake.Persistence;
 
 internal static class ProfileDocumentWriter
 {
+    public const int MaximumProfileDocumentBytes = 2_097_152;
+    private static readonly UTF8Encoding StrictUtf8 = new(
+        encoderShouldEmitUTF8Identifier: false,
+        throwOnInvalidBytes: true);
+
     public static void Write(
         string path,
         string payload,
@@ -12,8 +17,13 @@ internal static class ProfileDocumentWriter
         IPreferencesWriteOperations? operations = null)
     {
         operations ??= PhysicalPreferencesWriteOperations.Instance;
+        var directory = Path.GetDirectoryName(path)!;
+        operations.CreateDirectory(directory);
+        RejectReparsePoint(directory);
+        RejectReparsePoint(path);
+
+        using var fileLock = AcquireLockIfPhysical(path, operations);
         EnsureReplaceable(path, currentSchemaVersion);
-        operations.CreateDirectory(Path.GetDirectoryName(path)!);
         var stage = path + $".tmp-{Guid.NewGuid():N}";
         try
         {
@@ -34,6 +44,77 @@ internal static class ProfileDocumentWriter
         }
     }
 
+    internal static string ReadBoundedUtf8(string path, int maximumBytes = MaximumProfileDocumentBytes)
+    {
+        RejectReparsePoint(path);
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read);
+        if (stream.CanSeek && stream.Length > maximumBytes)
+        {
+            throw new InvalidDataException($"Document exceeds the {maximumBytes}-byte safety limit.");
+        }
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[Math.Min(16_384, maximumBytes + 1)];
+        var total = 0;
+        while (true)
+        {
+            var remaining = maximumBytes - total + 1;
+            var read = stream.Read(chunk, 0, Math.Min(chunk.Length, remaining));
+            if (read == 0)
+            {
+                break;
+            }
+
+            total += read;
+            if (total > maximumBytes)
+            {
+                throw new InvalidDataException($"Document exceeds the {maximumBytes}-byte safety limit.");
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        try
+        {
+            return StrictUtf8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        }
+        catch (DecoderFallbackException exception)
+        {
+            throw new InvalidDataException("Document is not valid UTF-8.", exception);
+        }
+    }
+
+    internal static void RejectReparsePoint(string path)
+    {
+        if ((File.Exists(path) || Directory.Exists(path))
+            && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException("Refusing to access a symbolic link or junction.");
+        }
+    }
+
+    internal static FileStream? AcquireLockIfPhysical(
+        string path,
+        IPreferencesWriteOperations operations)
+    {
+        if (!ReferenceEquals(operations, PhysicalPreferencesWriteOperations.Instance))
+        {
+            return null;
+        }
+
+        var lockPath = path + ".lock";
+        RejectReparsePoint(lockPath);
+        return new FileStream(
+            lockPath,
+            FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,
+            FileShare.None);
+    }
+
     private static void EnsureReplaceable(string path, int currentSchemaVersion)
     {
         if (!File.Exists(path))
@@ -44,9 +125,9 @@ internal static class ProfileDocumentWriter
         JsonDocument existing;
         try
         {
-            existing = JsonDocument.Parse(File.ReadAllText(path));
+            existing = JsonDocument.Parse(ReadBoundedUtf8(path));
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidDataException)
         {
             // Explicit recovery can replace malformed JSON.
             return;
