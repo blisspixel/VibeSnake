@@ -6,7 +6,7 @@
       "file": "main-menu.png",
       "height": 720,
       "label": "Main menu",
-      "sha256": "fcb631796195b2df61f481a5e3a7bb383617a831f06441c12b57aabd4d5b3b89",
+      "sha256": "29d4c602a7222d024e463433f092ef6ef543ebba0949a466c3ffaf1b179caa0a",
       "state": "MENU",
       "width": 1280
     },
@@ -14,7 +14,7 @@
       "file": "powers-run.png",
       "height": 720,
       "label": "Vibe mode gameplay",
-      "sha256": "7940f93e9ee63963e14fbc65afcbc11cc25bfce6c63d7b97dd0cc5252cfee599",
+      "sha256": "b9b5b535611b9c875250a1dc0e15eab12066b0619f561cbd1c14133f2d12bee3",
       "state": "RUNNING",
       "width": 1280
     },
@@ -22,7 +22,7 @@
       "file": "customization.png",
       "height": 720,
       "label": "Customization",
-      "sha256": "b688bc8264c7cc1a40b61d23c1e89672df6d197c61b8217bd7c998c271c0ade0",
+      "sha256": "798967c92febf8ee7f1b97fb498a90f81c52c03c688329b15d494cd1d4085e8e",
       "state": "COSMETICS",
       "width": 1280
     },
@@ -30,10 +30,10 @@
       "file": "ai-channel.png",
       "height": 720,
       "label": "AI channel",
-      "sha256": "9f7646afe68e70a004eb513201afbd9f2b8df2d6841c8a2ccfacf2f1d13aa9f8",
+      "sha256": "06dad82e2b16f4063068aedeeb60ea852243e42287b0a5655cdc3276b74ec661",
       "state": "SPECTATOR",
       "width": 1280
     }
   ],
-  "sourceSha256": "aac1b8f9e5fb7d6e8070b151022da47679a053c593cfdc5884b9b44c65471d36"
+  "sourceSha256": "df8fd8f8d8e19168575abff99c5935488549fc4f8a97ca04bb40af135778220f"
 }

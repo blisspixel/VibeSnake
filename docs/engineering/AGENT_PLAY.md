@@ -101,7 +101,7 @@ The process uses the stateless MCP 2026-07-28 era over stdio and opens no networ
 
 ### Connect an agent
 
-The host is a local stdio process. Its working directory is the repository root, and the command needs the exact .NET 10.0.403 SDK on `PATH`. It speaks stateless MCP `2026-07-28`: every request carries protocol metadata, discovery is `server/discover`, and there is no `initialize` call. Legacy clients are rejected. Stdout is protocol and stderr is diagnostics.
+The host is a local stdio process. Its working directory is the repository root, and the command needs the exact .NET 10.0.404 SDK on `PATH`. It speaks stateless MCP `2026-07-28`: every request carries protocol metadata, discovery is `server/discover`, and there is no `initialize` call. Legacy clients are rejected. Stdout is protocol and stderr is diagnostics.
 
 ```powershell
 dotnet run --project native/tools/VibeSnake.AgentHost/VibeSnake.AgentHost.csproj

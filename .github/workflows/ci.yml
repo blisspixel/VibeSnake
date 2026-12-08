@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -39,7 +39,7 @@ jobs:
         if: matrix.python-version == '3.15'
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.403
+          dotnet-version: 10.0.404
           cache: true
           cache-dependency-path: |
             native/src/VibeSnake.AgentPlay/packages.lock.json
@@ -184,7 +184,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-26.04, macos-latest, windows-latest]
 
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -198,7 +198,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.403
+          dotnet-version: 10.0.404
           cache: true
           cache-dependency-path: |
             game/packages.lock.json
@@ -258,7 +258,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-26.04
             platform_id: linux-x64
             template_path: ~/.local/share/godot/export_templates
           - os: macos-latest
@@ -285,7 +285,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.403
+          dotnet-version: 10.0.404
 
       - name: Install verified Godot build
         id: godot
@@ -367,7 +367,7 @@ jobs:
   release-matrix:
     name: Cross-bind native release matrix
     needs: godot-smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Check out source
@@ -376,7 +376,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.403
+          dotnet-version: 10.0.404
 
       - name: Restore native repository checks
         run: >-
@@ -417,7 +417,7 @@ jobs:
     name: Attest qualified manifest for ${{ matrix.platform_id }}
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     needs: [godot-smoke, release-matrix]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -454,7 +454,7 @@ jobs:
     name: Package approved alpha radio content
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha.')
     needs: quality
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -466,7 +466,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.403
+          dotnet-version: 10.0.404
 
       - name: Restore native repository checks
         run: >-
@@ -497,7 +497,7 @@ jobs:
     name: Assemble qualified unsigned native alpha
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha.')
     needs: [release-matrix, attest-qualified-manifests, package-approved-radio-content]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       actions: read
@@ -510,7 +510,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.403
+          dotnet-version: 10.0.404
 
       - name: Restore native repository checks
         run: >-
@@ -577,7 +577,7 @@ jobs:
     name: Publish qualified unsigned native alpha
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha.')
     needs: assemble-native-alpha
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: read
@@ -616,7 +616,7 @@ jobs:
     name: CI complete
     if: always()
     needs: [quality, native-rules, godot-smoke, release-matrix]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
       - name: Require every continuous qualification job
