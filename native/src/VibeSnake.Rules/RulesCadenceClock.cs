@@ -36,6 +36,8 @@ public static class RulesCadenceClock
     /// Accumulates real time and returns how many rules steps to advance.
     /// The interval callback is re-evaluated after each counted step so tempo
     /// powers that expire mid-burst change the next interval immediately.
+    /// Callers are expected to pass bounded fixed-step deltas; leftover time
+    /// beyond <paramref name="maximumSteps"/> carries into the next call.
     /// </summary>
     public static int DrainSteps(
         ref double accumulatedMilliseconds,

@@ -1,5 +1,6 @@
-using Godot;
+using System.Buffers.Binary;
 using System.Globalization;
+using Godot;
 #if AGENT_ARENA_PREVIEW
 using VibeSnake.AgentPlay;
 using VibeSnake.AgentViewer;
@@ -71,7 +72,7 @@ public partial class Main : Node2D
     private SnakeRun? _run;
     private readonly VibeLevelDirector _vibeLevelDirector = new();
     private int _selectedRunModeIndex = 1;
-    private ulong _nextSeed = 1UL;
+    private ulong? _lastLocalRunSeed;
     private bool _paused;
     private bool _pausedByFocusLoss;
     private bool _applicationFocused = true;
@@ -4297,14 +4298,30 @@ public partial class Main : Node2D
             return;
         }
 
+        var seed = NextFreshLocalSeed();
         var run = _run is { Status: not RunStatus.Running } terminalRun
-            ? terminalRun.Restart(_nextSeed++)
-            : SnakeRun.Create(_nextSeed++, SelectedRunConfig());
+            ? terminalRun.Restart(seed)
+            : SnakeRun.Create(seed, SelectedRunConfig());
         BeginPreparedRun(
             run,
             ScoreRunContextCatalog.NormalHuman,
             tourEvent: null,
             isRestart);
+    }
+
+    private ulong NextFreshLocalSeed()
+    {
+        Span<byte> buffer = stackalloc byte[sizeof(ulong)];
+        ulong candidate;
+        do
+        {
+            System.Security.Cryptography.RandomNumberGenerator.Fill(buffer);
+            candidate = BinaryPrimitives.ReadUInt64LittleEndian(buffer);
+        }
+        while (candidate == 0UL || candidate == _lastLocalRunSeed);
+
+        _lastLocalRunSeed = candidate;
+        return candidate;
     }
 
     private void StartTourEvent(BroadcastTourEvent tourEvent, bool isRestart = false)

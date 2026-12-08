@@ -366,13 +366,22 @@ public sealed partial class RunReplay
                 "The restored run configuration does not match the replay envelope.");
         }
 
-        // Version 4 body length never decreases, so this is a safe lower bound for
-        // the initial, per-step, and final canonical hashes. Grid scans are charged
-        // dynamically before each step because their cadence depends on run state.
-        // A future detachment rule must replace this preflight when it advances the
-        // rules identity.
+        // Last Stand halves the body and Segment Detach drops tail cells, so
+        // body length is non-decreasing only when neither power can trigger.
+        // When length cannot shrink, every hash pass visits at least the initial
+        // body; otherwise only the initial hash is guaranteed to visit it and
+        // every subsequent step still costs at least two work units. Grid scans
+        // are charged dynamically before each step because their cadence depends
+        // on run state.
+        var bodyCanShrink = simulation.LastStandHeld
+            || simulation.Configuration.PowerSpawnIntervalTicks > 0;
         var minimumHashPasses = _steps.Count + 2L;
-        if (simulation.Body.Count > maximumWorkUnits / minimumHashPasses)
+        var exceedsPreflightFloor = bodyCanShrink
+            ? (_steps.Count == 0
+                ? simulation.Body.Count * 2L > maximumWorkUnits
+                : simulation.Body.Count + (_steps.Count * 2L) + 1L > maximumWorkUnits)
+            : simulation.Body.Count > maximumWorkUnits / minimumHashPasses;
+        if (exceedsPreflightFloor)
         {
             return VerificationFailure(
                 ReplayVerificationCode.WorkLimitExceeded,

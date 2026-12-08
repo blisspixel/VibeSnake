@@ -7,9 +7,9 @@ All nine power-ups are connected to normal runs in both the Python reference and
 | Power-up | Duration | Exact effect |
 | --- | ---: | --- |
 | Shield | Up to 5 seconds | Absorbs the next fatal collision, then is consumed. It expires unused after five seconds. It does not prevent starvation. |
-| Slow-Mo | 6 seconds | Doubles the movement interval, giving the player more real time between grid steps. |
-| Magnet | 6 seconds | Moves food one cell toward the snake head on each gameplay frame while active. |
-| Boost | 4 seconds | Halves the movement interval, doubling grid-step frequency. |
+| Slow-Mo | 120 rules steps (12 seconds wall-clock) | Doubles the movement interval (100 ms per step), giving the player more real time between grid steps. |
+| Magnet | 120 rules steps (6 seconds wall-clock) | Moves food one cell toward the snake head on each axis (diagonal when both axes differ) once per rules step while active. |
+| Boost | 80 rules steps (2 seconds wall-clock) | Halves the movement interval (25 ms per step), doubling grid-step frequency. |
 | Phase Shift | 5 seconds | Allows the snake to cross its own body and active detached-segment obstacles. Screen edges already wrap and do not need phasing. |
 | Gluttony | 5 seconds | Food still resets starvation, awards score, advances progression, and respawns, but the snake does not grow. |
 | Bait | Next food respawn | Records the collection cell and uses inverse-square Manhattan-distance weighting to pull the next food spawn toward it. The marker is then consumed. |

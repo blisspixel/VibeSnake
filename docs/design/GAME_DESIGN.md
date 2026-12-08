@@ -104,9 +104,9 @@ Classic scores use `classic-standard-v1`. Vibe DDA-on scores use `vibe-standard-
 
 The policy is deterministic and stateless. Its only inputs are the effective run config, rules tick, combo, and remaining hunger. It never reads profile history, wall-clock time, presentation state, input device, or hidden telemetry. Hunger drain is its only output:
 
-- Support: while hunger is in the warning band and combo is 0 through 2, hunger drains by one on every second rules step.
+- Support: while hunger is in the warning band (`<= 200` ticks) and combo is 0 through 2, hunger drains by one on every second rules step. Under the default 60-tick combo window and 600-tick starvation timer, combo is necessarily 0 whenever hunger is in the warning band, so Support effectively applies across the entire warning band.
 - Standard: hunger drains by one on every rules step.
-- Pressure: at combo 10 or higher outside the warning band, hunger drains by one normally and by two on every fourth rules step.
+- Pressure: at combo 10 or higher outside the warning band, hunger drains by one normally and by two on every fourth rules step. Under the default 60-tick combo window, hunger cannot drop below 525 while a combo is active, so Pressure effectively applies whenever combo is 10 or higher.
 
 The exact drain bound is zero through two ticks per rules step. The live Vibe HUD shows a difficulty badge, `[+] EASIER`, `[=] STANDARD`, `[!] HARDER`, or `[=] FIXED`. The learn-first offer and the Gameplay setting explain those words. Score metadata still records mode, difficulty policy, score category, enabled state, policy, and captured adaptive state. Config hashes and replay restoration bind the policy. Current native run-local achievements explicitly require Vibe; V070-08 will audit every achievement against both modes rather than silently changing eligibility.
 

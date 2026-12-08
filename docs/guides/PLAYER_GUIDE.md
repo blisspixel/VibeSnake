@@ -106,7 +106,7 @@ Food starts at 10 base points. The combo count increases with each food item and
 | 10 | 5x |
 | 20 | 10x cap |
 
-Values between milestones are linearly interpolated, so every step improves the multiplier. Eating within 1.5 seconds adds a 50 percent speed bonus. Long snakes receive an additional length-based bonus. Near-miss and clutch events can add bonus points.
+Values between milestones are linearly interpolated, so every step improves the multiplier. The table is indexed by the combo count after the food is eaten (so the first food of a chain reaches combo 1 and scores 13 points). Eating within 1.5 seconds adds 5 points (half the base food value). Long snakes receive an additional length-based bonus. Near-miss and clutch events can add bonus points.
 
 ## Survival and wrapping
 

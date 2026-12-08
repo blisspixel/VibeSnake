@@ -207,9 +207,20 @@ verification at a checkpoint. The UI reports that distinction instead of
 silently treating every failure as corruption.
 
 Verification has a deterministic 16,000,000 work-unit budget in addition to the
-size and step caps. It rejects an impossible body-size and step-count product
-before executing it, then charges actual body hashing, every potential full-grid
-food scan, and the potential full-grid power-spawn occupancy and selection passes before each step, plus a geodesic-fallback occupancy pass when product placement is enabled.
+size and step caps. When body length cannot shrink (no Last Stand held and power
+spawning disabled), preflight rejects an impossible body-size and step-count
+product before executing steps; when Last Stand or Segment Detach can shrink the
+body, preflight enforces only the guaranteed minimum initial-hash plus per-step
+floor. Verification then charges actual body hashing, every potential full-grid
+food scan, and the potential full-grid power-spawn occupancy and selection
+passes before each step, plus a geodesic-fallback occupancy pass when product
+placement is enabled. Because each step charges at least body length + 1 units
+plus full-grid passes on food eats and power spawns, legitimate runs whose
+average body length exceeds roughly 150 cells over 100,000 steps (fewer when
+many eats or power spawns occur) can exceed the verification budget and return
+`WorkLimitExceeded`. The replay browser classifies `WorkLimitExceeded` as
+`Incompatible` rather than `Modified` so an over-budget legitimate replay is
+never mislabeled as tampered.
 Godot runs save, selected-browser-file, latest-file, and dropped-file operations
 as one background operation at a time, while the main thread remains responsive.
 Replay work gates new runs, a terminal save is retained behind any active

@@ -102,4 +102,32 @@ public sealed class AiPersonalityTests
             1UL);
         Assert.Throws<InvalidOperationException>(() => controller.SelectDecision(run));
     }
+
+    [Fact]
+    public void Chaos_pick_is_uniform_across_three_safe_candidates()
+    {
+        var chaotic = AiPersonalityCatalog.GetBuiltIn("balanced") with { Chaos = 100 };
+        var controller = new AiPersonalityController(chaotic, 20261207UL);
+        var run = SnakeRun.CreateForTesting(
+            new RunConfig(Width: 16, Height: 16, PowerSpawnIntervalTicks: 0),
+            [new GridPoint(8, 8)],
+            Direction.Right,
+            new GridPoint(1, 1),
+            hungerTicksRemaining: 600);
+
+        var counts = new Dictionary<Direction, int>();
+        const int samples = 12_000;
+        for (var i = 0; i < samples; i++)
+        {
+            var direction = controller.SelectDecision(run).Direction;
+            counts[direction] = counts.TryGetValue(direction, out var current) ? current + 1 : 1;
+        }
+
+        Assert.Equal(3, counts.Count);
+        Assert.DoesNotContain(Direction.Left, counts.Keys);
+        foreach (var count in counts.Values)
+        {
+            Assert.InRange(count, 3_600, 4_400);
+        }
+    }
 }

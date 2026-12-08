@@ -3,9 +3,9 @@ namespace VibeSnake.Rules.Tests;
 public sealed class RandomStreamBankTests
 {
     [Fact]
-    public void Master_seed_derives_independent_named_streams()
+    public void Master_seed_derives_distinct_first_draws_for_named_streams()
     {
-        Assert.True(RandomStreamBank.NonGameplayStreamsAreIndependent(20260804UL));
+        Assert.True(RandomStreamBank.FirstDrawsDifferFromGameplay(20260804UL));
 
         var bank = new RandomStreamBank(99UL);
         Assert.Equal(99UL, bank.MasterSeed);

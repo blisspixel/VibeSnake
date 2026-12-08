@@ -719,6 +719,50 @@ public sealed class RunReplayTests
     }
 
     [Fact]
+    public void Verify_preflight_allows_long_body_replay_that_shrinks_via_last_stand()
+    {
+        var config = new RunConfig(
+            Width: 64,
+            Height: 33,
+            StarvationTicks: 600,
+            PowerSpawnIntervalTicks: 0,
+            EnableNearMiss: false,
+            EnableComboExpiredEvent: false);
+        // 20-cell U-shaped snake holding Last Stand: step 1 collides with body
+        // and halves to 10 cells, followed by 9 safe steps.
+        var body = new List<GridPoint>();
+        for (var x = 10; x <= 25; x++)
+        {
+            body.Add(new GridPoint(x, 10));
+        }
+
+        body.Add(new GridPoint(25, 11));
+        body.Add(new GridPoint(24, 11));
+        body.Add(new GridPoint(23, 11));
+        body.Add(new GridPoint(22, 11));
+
+        var initial = SnakeRun.CreateForTesting(
+            config,
+            body,
+            Direction.Left,
+            new GridPoint(0, 0),
+            hungerTicksRemaining: 600,
+            lastStandHeld: true);
+        var commands = new List<IReadOnlyList<Direction>> { new[] { Direction.Up } };
+        for (var i = 0; i < 9; i++)
+        {
+            commands.Add(Array.Empty<Direction>());
+        }
+
+        var replay = RunReplay.Capture(initial, commands);
+        // Old non-decreasing preflight required body.Count * (steps + 2) = 20 * 12 = 240.
+        // Actual work after halving to 10 cells on step 1 is far below 220 units.
+        var verification = replay.Verify(maximumWorkUnits: 220);
+
+        Assert.True(verification.IsValid, verification.Message);
+    }
+
+    [Fact]
     public void Verify_charges_large_grid_power_spawn_scans_before_executing_them()
     {
         var config = new RunConfig(

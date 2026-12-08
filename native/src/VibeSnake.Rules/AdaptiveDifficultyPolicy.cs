@@ -34,7 +34,7 @@ public static class AdaptiveDifficultyPolicy
     public const int MaximumHungerDrainTicks = 2;
 
     public const string PolicyDescription =
-        "Low-hunger runs below combo 3 drain every other step; combo 10+ drains one extra tick every fourth step; all other steps drain normally.";
+        "Warning-band hunger (where combo is 0 under the default 60-tick combo window) drains every other step; combo 10+ (always above the warning band under the default window) drains one extra tick every fourth step; all other steps drain normally.";
 
     public static AdaptiveDifficultyDecision Evaluate(
         RunConfig config,

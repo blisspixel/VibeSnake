@@ -195,4 +195,51 @@ public sealed class RemainingPowerTests
         Assert.NotNull(run.Food);
         Assert.Equal(new GridPoint(0, 1), run.Food);
     }
+
+    [Theory]
+    [InlineData(9, 18)]
+    [InlineData(10, 19)]
+    [InlineData(11, 20)]
+    [InlineData(40, 75)]
+    public void Gluttony_preserves_the_exact_normal_eat_length_bonus_across_the_length_threshold(
+        int preEatLength,
+        int expectedScore)
+    {
+        var config = new RunConfig(
+            Width: 64,
+            Height: 33,
+            StarvationTicks: 600,
+            PowerSpawnIntervalTicks: 0,
+            EnableNearMiss: false,
+            EnableComboExpiredEvent: false);
+        var body = Enumerable
+            .Range(0, preEatLength)
+            .Select(x => new GridPoint(x, 10))
+            .ToArray();
+        var food = new GridPoint(preEatLength, 10);
+
+        var normal = SnakeRun.CreateForTesting(
+            config,
+            body,
+            Direction.Right,
+            food,
+            hungerTicksRemaining: 595,
+            ticksSinceLastFood: 5);
+        var gluttony = SnakeRun.CreateForTesting(
+            config,
+            body,
+            Direction.Right,
+            food,
+            hungerTicksRemaining: 595,
+            ticksSinceLastFood: 5,
+            gluttonyTicksRemaining: 50);
+
+        normal.Step();
+        gluttony.Step();
+
+        Assert.Equal(expectedScore, normal.Score);
+        Assert.Equal(expectedScore, gluttony.Score);
+        Assert.Equal(preEatLength + 1, normal.Body.Count);
+        Assert.Equal(preEatLength, gluttony.Body.Count);
+    }
 }
