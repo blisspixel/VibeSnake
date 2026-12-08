@@ -4,6 +4,8 @@ Notable player-facing and engineering changes are recorded here. The project is 
 
 ## Unreleased
 
+- Advance native rules to `vibesnake-core@5`, canonical state to schema 4, and state hashing to `fnv1a64-canonical-json-v5` (`PD-014`): make Magnet pull and Bait food weighting wrap-aware across board edges ([#57](https://github.com/blisspixel/VibeSnake/issues/57); body near-miss unchanged and [#61](https://github.com/blisspixel/VibeSnake/issues/61) deferred), persist and validate `NearMissDetector` cooldown and recent-event window in canonical state ([#58](https://github.com/blisspixel/VibeSnake/issues/58)), preserve frozen Python-origin `@4` fixtures and clean `@4` replay rejection, and refresh the descriptive AI baseline, knowledge bundle, and Signal School route hashes.
+
 - Derive normal human run seeds from local OS entropy (`RandomNumberGenerator.Fill`) at run start and restart while keeping fixed-seed challenges, ghosts, Broadcast Tour, and practice deterministic ([#54](https://github.com/blisspixel/VibeSnake/issues/54)).
 - Add native Gluttony length-bonus boundary tests (pre-eat lengths 9, 10, 11, and 40) and record the frozen Python oracle difference in `PARITY_DECISIONS.md` (`PD-013`) ([#55](https://github.com/blisspixel/VibeSnake/issues/55)).
 - Align `POWERUPS.md` and `PLAYER_GUIDE.md` with exact native rules for Slow-Mo (120 steps / 12 s), Boost (80 steps / 2 s), Magnet per-step axis movement, the flat 5-point speed bonus, and post-eat combo multiplier indexing ([#56](https://github.com/blisspixel/VibeSnake/issues/56)).

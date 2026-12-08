@@ -18,7 +18,6 @@ public sealed class SharedRuleTraceParityTests
         Assert.Equal("vibesnake-core", fixture.Ruleset.Id);
         Assert.Equal(4, fixture.Ruleset.Version);
         Assert.Equal(SnakeRun.RulesetId, fixture.Ruleset.Id);
-        Assert.Equal(SnakeRun.RulesVersion, fixture.Ruleset.Version);
         Assert.Equal(
             "positions-injected-or-random-output-normalized-v2",
             fixture.RandomnessPolicy);

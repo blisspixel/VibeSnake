@@ -430,7 +430,7 @@ public sealed class ContentPackToolTests
                 "--ruleset-id",
                 RulesetIdentity.CurrentId,
                 "--ruleset-version",
-                "4");
+                "5");
             Assert.Equal(0, command.Code);
             Assert.Contains("optional=1", command.Output, StringComparison.Ordinal);
             Assert.Equal(string.Empty, command.Error);
@@ -441,7 +441,7 @@ public sealed class ContentPackToolTests
                 fixture.Inventory,
                 "0.3.0",
                 RulesetIdentity.CurrentId,
-                4);
+                5);
             Assert.Contains("optional=0", coreOnly.Lines[0], StringComparison.Ordinal);
         });
     }
@@ -465,7 +465,7 @@ public sealed class ContentPackToolTests
             Assert.DoesNotContain("core-unavailable", core.Output, StringComparison.Ordinal);
             Assert.Equal(string.Empty, core.Error);
 
-            RewriteRadio(fixture, rulesetMinimum: 5);
+            RewriteRadio(fixture, rulesetMinimum: 6);
             var radio = Run("content-packs", fixture.Root, fixture.CoreManifest, fixture.RadioManifest);
             Assert.Equal(1, radio.Code);
             Assert.Contains("Content pack qualification rejected optional content:", radio.Output, StringComparison.Ordinal);
@@ -633,7 +633,7 @@ public sealed class ContentPackToolTests
         return (code, output.ToString(), error.ToString());
     }
 
-    private static Fixture WriteFixture(string root, int radioTracks = 1, int rulesetMinimum = 4)
+    private static Fixture WriteFixture(string root, int radioTracks = 1, int rulesetMinimum = RulesetIdentity.CurrentVersion)
     {
         Directory.CreateDirectory(root);
         WriteBytes(root, "assets/text/core.txt", "core fixture\n"u8.ToArray());

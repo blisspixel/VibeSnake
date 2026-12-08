@@ -30,7 +30,7 @@ public sealed class SharedTraceParityTests
         Assert.Equal(2, fixture.SchemaVersion);
         Assert.Equal("movement-input-long-v2", fixture.Contract);
         Assert.Equal(SnakeRun.RulesetId, fixture.Ruleset.Id);
-        Assert.Equal(SnakeRun.RulesVersion, fixture.Ruleset.Version);
+        Assert.Equal(4, fixture.Ruleset.Version);
         Assert.Equal(
             "positions-injected-or-random-output-normalized-v2",
             fixture.RandomnessPolicy);

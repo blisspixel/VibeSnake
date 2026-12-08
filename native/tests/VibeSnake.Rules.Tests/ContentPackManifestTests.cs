@@ -153,11 +153,11 @@ public sealed class ContentPackManifestTests
     }
 
     [Theory]
-    [InlineData("0.2.9", "vibesnake-core", 4, "game-version-too-old")]
-    [InlineData("1.1.0", "vibesnake-core", 4, "game-version-too-new")]
-    [InlineData("0.3.0", "other-rules", 4, "ruleset-mismatch")]
-    [InlineData("0.3.0", "vibesnake-core", 3, "rules-version-too-old")]
-    [InlineData("0.3.0", "vibesnake-core", 5, "rules-version-too-new")]
+    [InlineData("0.2.9", "vibesnake-core", 5, "game-version-too-old")]
+    [InlineData("1.1.0", "vibesnake-core", 5, "game-version-too-new")]
+    [InlineData("0.3.0", "other-rules", 5, "ruleset-mismatch")]
+    [InlineData("0.3.0", "vibesnake-core", 4, "rules-version-too-old")]
+    [InlineData("0.3.0", "vibesnake-core", 6, "rules-version-too-new")]
     public void Compatibility_reports_actionable_game_and_rules_failures(
         string gameVersion,
         string rulesetId,

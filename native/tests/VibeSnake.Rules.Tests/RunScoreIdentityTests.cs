@@ -10,7 +10,7 @@ public sealed class RunScoreIdentityTests
 
         Assert.Equal(SnakeRun.RulesetId, identity.RulesetId);
         Assert.Equal(SnakeRun.RulesVersion, identity.RulesVersion);
-        Assert.Equal("vibesnake-core@4", identity.RulesetContractId);
+        Assert.Equal("vibesnake-core@5", identity.RulesetContractId);
         Assert.Equal(run.ConfigHash, identity.ConfigHash);
         Assert.Equal(RunConfig.ConfigHashAlgorithmId, identity.ConfigHashAlgorithm);
         Assert.Equal(run.Score, identity.Score);
@@ -95,7 +95,7 @@ public sealed class RunScoreIdentityTests
     public void Score_identity_caption_fields_are_stable_for_support_display()
     {
         var identity = RunScoreIdentity.FromRun(SnakeRun.Create(3UL));
-        Assert.StartsWith("vibesnake-core@4", identity.RulesetContractId, StringComparison.Ordinal);
+        Assert.StartsWith("vibesnake-core@5", identity.RulesetContractId, StringComparison.Ordinal);
         Assert.Equal(64, identity.ConfigHash.Length);
         Assert.True(identity.ConfigHash.Length >= 12);
     }

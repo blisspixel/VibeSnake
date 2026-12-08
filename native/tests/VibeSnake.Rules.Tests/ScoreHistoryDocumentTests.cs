@@ -431,7 +431,7 @@ public sealed class ScoreHistoryDocumentTests
         Assert.EndsWith("/ SEEDED-CHALLENGE", report.Categories[1].DisplayName, StringComparison.Ordinal);
         Assert.Equal(100, report.Categories[0].PersonalBest);
         Assert.True(report.Categories[0].Competitive);
-        Assert.Contains("vibesnake-core@4", report.Categories[0].IdentityLine, StringComparison.Ordinal);
+        Assert.Contains("vibesnake-core@5", report.Categories[0].IdentityLine, StringComparison.Ordinal);
 
         var empty = ScoreBrowseReport.Create(
             ScoreHistoryDocument.CreateDefaults(),

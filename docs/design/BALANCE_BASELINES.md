@@ -1,6 +1,6 @@
 # Observed Balance Baselines
 
-This document records the first deterministic AI simulation observations for `vibesnake-core@4`. They are descriptive baselines, not balance targets and not evidence that a mode is fair, fun, readable, or satisfying to a person.
+This document records the deterministic AI simulation observations for `vibesnake-core@5` (refreshed from the original `vibesnake-core@4` baseline after wrap-aware Magnet/Bait and uniform chaos pick fixes). They are descriptive baselines, not balance targets and not evidence that a mode is fair, fun, readable, or satisfying to a person.
 
 ## Baseline contract
 

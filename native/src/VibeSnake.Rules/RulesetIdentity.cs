@@ -3,7 +3,7 @@ namespace VibeSnake.Rules;
 public sealed record RulesetIdentity
 {
     public const string CurrentId = "vibesnake-core";
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     public static RulesetIdentity Current { get; } = new(CurrentId, CurrentVersion);
 

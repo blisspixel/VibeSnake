@@ -25,6 +25,15 @@ public readonly record struct NearMissEvent(
     bool IsWarning);
 
 /// <summary>
+/// Canonical state projection of one tracked rewarded near-miss entry inside
+/// the active combo window.
+/// </summary>
+public readonly record struct NearMissRecentEventRecord(
+    NearMissKind Kind,
+    int ScoreBonus,
+    int RemainingTicks);
+
+/// <summary>
 /// Pure fixed-step near-miss detector. Cooldown and recent-event windows use
 /// rules ticks so outcomes stay deterministic and independent of wall clocks.
 /// </summary>
@@ -35,6 +44,7 @@ public sealed class NearMissDetector
     public const int DefaultEventTimeoutTicks = 60;
     public const int ClutchRemainingTicks = 30;
     public const int MaximumEdgeRideBonus = 10;
+    public const int MaximumTrackedRecentEvents = 256;
 
     private readonly List<(NearMissEvent Event, int RemainingTicks)> _recentEvents = [];
     private int _rewardCooldownTicksRemaining;
@@ -55,6 +65,81 @@ public sealed class NearMissDetector
     public int EventTimeoutTicks { get; }
 
     public int RewardCooldownTicksRemaining => _rewardCooldownTicksRemaining;
+
+    internal bool HasRecentEvents => _recentEvents.Count > 0;
+
+    internal IReadOnlyList<NearMissRecentEventRecord> GetRecentEventRecords()
+    {
+        if (_recentEvents.Count == 0)
+        {
+            return Array.Empty<NearMissRecentEventRecord>();
+        }
+
+        var records = new NearMissRecentEventRecord[_recentEvents.Count];
+        for (var index = 0; index < _recentEvents.Count; index++)
+        {
+            var (nearMissEvent, remainingTicks) = _recentEvents[index];
+            records[index] = new NearMissRecentEventRecord(
+                nearMissEvent.Kind,
+                nearMissEvent.ScoreBonus,
+                remainingTicks);
+        }
+
+        return records;
+    }
+
+    internal void RestoreState(
+        int rewardCooldownTicksRemaining,
+        IReadOnlyList<NearMissRecentEventRecord> recentEvents)
+    {
+        ArgumentNullException.ThrowIfNull(recentEvents);
+        if (rewardCooldownTicksRemaining < 0 || rewardCooldownTicksRemaining > CooldownTicks)
+        {
+            throw new InvalidDataException(
+                "The near-miss reward cooldown is outside its valid range.");
+        }
+
+        if (recentEvents.Count > MaximumTrackedRecentEvents)
+        {
+            throw new InvalidDataException(
+                "The near-miss recent-event window exceeds its capacity limit.");
+        }
+
+        var restored = new List<(NearMissEvent Event, int RemainingTicks)>(recentEvents.Count);
+        foreach (var entry in recentEvents)
+        {
+            if (!Enum.IsDefined(entry.Kind) || entry.Kind == NearMissKind.DangerWarning)
+            {
+                throw new InvalidDataException(
+                    "A tracked near-miss event must have a rewarded near-miss kind.");
+            }
+
+            if (entry.ScoreBonus <= 0 || entry.ScoreBonus > MaximumEdgeRideBonus)
+            {
+                throw new InvalidDataException(
+                    "A tracked near-miss event bonus is outside its valid range.");
+            }
+
+            if (entry.RemainingTicks <= 0 || entry.RemainingTicks > EventTimeoutTicks)
+            {
+                throw new InvalidDataException(
+                    "A tracked near-miss event remaining duration is outside its valid range.");
+            }
+
+            restored.Add((
+                new NearMissEvent(
+                    entry.Kind,
+                    Position: null,
+                    entry.ScoreBonus,
+                    Message: string.Empty,
+                    IsWarning: false),
+                entry.RemainingTicks));
+        }
+
+        _rewardCooldownTicksRemaining = rewardCooldownTicksRemaining;
+        _recentEvents.Clear();
+        _recentEvents.AddRange(restored);
+    }
 
     public IReadOnlyList<NearMissEvent> RecentEvents
     {
@@ -291,6 +376,11 @@ public sealed class NearMissDetector
         if (nearMissEvent.IsWarning)
         {
             return;
+        }
+
+        if (_recentEvents.Count >= MaximumTrackedRecentEvents)
+        {
+            _recentEvents.RemoveAt(0);
         }
 
         _recentEvents.Add((nearMissEvent, EventTimeoutTicks));

@@ -636,7 +636,7 @@ internal static class ShadesTipQualification
         var counterFont = DrawnFont(14);
         var best = "PERSONAL BEST 2000000000";
         var currentIdentity =
-            "vibesnake-core@4  vibe-standard-v1-dda-off  DDA OFF  CFG ffffffff";
+            "vibesnake-core@5  vibe-standard-v1-dda-off  DDA OFF  CFG ffffffff";
         if (!ShadesTipLayout.TryPlaceScoresMarker(
                 font,
                 currentIdentity,

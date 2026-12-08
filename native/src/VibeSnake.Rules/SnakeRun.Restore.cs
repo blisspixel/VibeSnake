@@ -214,6 +214,23 @@ public sealed partial class SnakeRun
             ReadNonNegativeInt32(root, "sessionNearMisses"),
             ReadNonNegativeInt32(root, "sessionPowerupsCollected"),
             ReadNonNegativeInt32(root, "sessionMaxCombo"));
+        var nearMissCooldown = ReadOptionalInt32(
+            root,
+            "nearMissRewardCooldownTicksRemaining",
+            defaultValue: 0);
+        var nearMissRecentEvents = ReadOptionalNearMissRecentEvents(root);
+        if (!config.EnableNearMiss
+            && (nearMissCooldown > 0 || nearMissRecentEvents.Length > 0))
+        {
+            throw new InvalidDataException(
+                "Near-miss detector state cannot be present when near-miss scoring is disabled.");
+        }
+
+        if (nearMissCooldown > 0 || nearMissRecentEvents.Length > 0)
+        {
+            restored._nearMiss.RestoreState(nearMissCooldown, nearMissRecentEvents);
+        }
+
         restored.ValidateRestoredProductionState();
         // Restored terminal runs already completed candidate emission in life;
         // do not re-fire when idle Step() is called after restore.
@@ -237,6 +254,46 @@ public sealed partial class SnakeRun
         _sessionNearMisses = sessionNearMisses;
         _sessionPowerupsCollected = sessionPowerupsCollected;
         _sessionMaxCombo = sessionMaxCombo;
+    }
+
+    private static NearMissRecentEventRecord[] ReadOptionalNearMissRecentEvents(
+        JsonElement parent)
+    {
+        if (!parent.TryGetProperty("nearMissRecentEvents", out var element))
+        {
+            return [];
+        }
+
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException("The nearMissRecentEvents value must be an array.");
+        }
+
+        var count = element.GetArrayLength();
+        if (count == 0)
+        {
+            throw new InvalidDataException(
+                "An empty nearMissRecentEvents array must be omitted from canonical state.");
+        }
+
+        if (count > NearMissDetector.MaximumTrackedRecentEvents)
+        {
+            throw new InvalidDataException(
+                "The nearMissRecentEvents array exceeds its capacity limit.");
+        }
+
+        var records = new NearMissRecentEventRecord[count];
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            var entry = RequireObject(item, "nearMissRecentEvents item");
+            records[index++] = new NearMissRecentEventRecord(
+                ReadEnum<NearMissKind>(entry, "kind"),
+                ReadInt32(entry, "scoreBonus"),
+                ReadInt32(entry, "remainingTicks"));
+        }
+
+        return records;
     }
 
     private static int ReadNonNegativeInt32(JsonElement parent, string propertyName)

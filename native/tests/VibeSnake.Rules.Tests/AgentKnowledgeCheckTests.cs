@@ -13,7 +13,7 @@ public sealed class AgentKnowledgeCheckTests
             ["index.md"] = "7c728d11b8c9d671659112bd5b696ddfbe6929e3ef6397e6999aaaf1d69dfded",
             ["protocol.md"] = "6fbfec775ba6aab3254749ec6437eb79a7d47b1ca8894ae9e90b1c91e8ec410d",
             ["replays.md"] = "a2737d943f4b282a70b022fa52e118989f6d5cd1e6476ebef0eec391b66dd4cf",
-            ["rules.md"] = "fa714b545ddec9bceb5b00029c7d47b461798c8445d9d7035d78d091480caa3d",
+            ["rules.md"] = "475dcc4515b6cb1810077777588d67d5e8fe2e4cdfedb720939518cfb1a89a08",
         };
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class AgentKnowledgeCheckTests
         var experience = StrictText(first["experience.md"]);
         Assert.Equal(5, SectionBulletCount(experience, "# Style Contracts", "Each style"));
         Assert.Equal(8, SectionBulletCount(experience, "# Signal School", "Call `start_lesson`"));
-        Assert.Contains("The rules authority is `vibesnake-core@4`", StrictText(first["rules.md"]));
+        Assert.Contains("The rules authority is `vibesnake-core@5`", StrictText(first["rules.md"]));
     }
 
     [Fact]
