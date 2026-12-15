@@ -94,16 +94,19 @@ public static class SpectatorRivalCatalog
             ?? throw new ArgumentException("The spectator rival is unknown.", nameof(personalityId));
     }
 
-    public static void Validate()
+    public static void Validate() => Validate(All);
+
+    internal static void Validate(IReadOnlyList<SpectatorRivalDefinition> rivals)
     {
-        if (All.Count != AiPersonalityCatalog.BuiltIn.Count
-            || All.Select(item => item.PersonalityId).Distinct(StringComparer.Ordinal).Count() != All.Count
-            || All.Select(item => item.ShedId).Distinct(StringComparer.Ordinal).Count() != All.Count)
+        ArgumentNullException.ThrowIfNull(rivals);
+        if (rivals.Count != AiPersonalityCatalog.BuiltIn.Count
+            || rivals.Select(item => item.PersonalityId).Distinct(StringComparer.Ordinal).Count() != rivals.Count
+            || rivals.Select(item => item.ShedId).Distinct(StringComparer.Ordinal).Count() != rivals.Count)
         {
             throw new InvalidOperationException("Spectator rivals require ten unique personality and shed IDs.");
         }
 
-        foreach (var rival in All)
+        foreach (var rival in rivals)
         {
             var personality = AiPersonalityCatalog.GetBuiltIn(rival.PersonalityId);
             var claim = AiPersonalityCatalog.BehaviorClaims.Single(item =>

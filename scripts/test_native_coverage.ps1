@@ -6,6 +6,21 @@ $ErrorActionPreference = "Stop"
 
 $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $coveragePath = Join-Path $repositoryRoot "TestResults/native/coverage.cobertura.xml"
+$localDotnetCandidates = @(
+    (Join-Path $repositoryRoot ".dotnet/dotnet.exe"),
+    (Join-Path $repositoryRoot ".dotnet/dotnet")
+)
+$localDotnet = $localDotnetCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+
+if ($localDotnet) {
+    $dotnetExecutable = $localDotnet
+    $dotnetRoot = Split-Path -Parent $localDotnet
+    $env:DOTNET_ROOT = $dotnetRoot
+    $env:PATH = "$dotnetRoot$([System.IO.Path]::PathSeparator)$env:PATH"
+} else {
+    $dotnetCommand = Get-Command dotnet -ErrorAction SilentlyContinue
+    $dotnetExecutable = if ($dotnetCommand) { $dotnetCommand.Source } else { "dotnet" }
+}
 
 function Invoke-Dotnet {
     param(
@@ -13,7 +28,7 @@ function Invoke-Dotnet {
         [string[]]$CommandArguments
     )
 
-    & dotnet @CommandArguments
+    & $dotnetExecutable @CommandArguments
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet command failed: dotnet $($CommandArguments -join ' ')"
     }
@@ -143,7 +158,7 @@ try {
         }
         $testResult = $null
         Invoke-NativeCoverageTestProcess `
-            -Executable "dotnet" `
+            -Executable $dotnetExecutable `
             -CommandArguments $testArguments `
             -Result ([ref]$testResult)
         $attemptAction = Get-NativeCoverageAttemptAction -Result $testResult

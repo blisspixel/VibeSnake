@@ -50,26 +50,18 @@ Runtime `sound` values provide defaults only when a player preference has not be
 
 ### `VIBESNAKE_DATA_DIR`
 
-Overrides the directory used by all save repositories.
+Overrides the directory used by isolated native test suites or explicit local runs when supplied to persistence boundaries.
 
 ```powershell
 $env:VIBESNAKE_DATA_DIR = "C:\temp\vibesnake-data"
-python -m vibesnake
+./play.ps1
 ```
 
-Normal runs use the operating system's user-data directory. Tests set this variable to a temporary directory so they never read or overwrite player files.
+Normal runs use the operating system's user-data directory. Native qualification and tests isolate all reads and writes inside per-test temporary directories (or `--smoke-user-data-root`) so they never read or overwrite player files.
 
-### SDL variables
+### Headless qualification flags
 
-Headless validation uses:
-
-```powershell
-$env:SDL_VIDEODRIVER = "dummy"
-$env:SDL_AUDIODRIVER = "dummy"
-$env:PYGAME_HIDE_SUPPORT_PROMPT = "1"
-```
-
-These settings are for automated checks, not normal play.
+Headless Godot qualification launches with `--headless` and an isolated `--smoke-user-data-root` via `./scripts/test_native.ps1` and `./scripts/test_native_export.ps1`. These flags are for automated qualification, not normal play.
 
 ## Validation workflow
 

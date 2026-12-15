@@ -56,13 +56,16 @@ public static class CosmeticSetCatalog
         new("crown-broadcast", "Crown Broadcast", new(255, 225, 80), new(255, 255, 245), "crown-band", "focus", "crown", "signal", CosmeticHeadMarker.CrownWedge, 32, 50, "broadcast-theme:crown", false),
     ];
 
-    public static CosmeticSetValidation Validate()
+    public static CosmeticSetValidation Validate() => Validate(Sets);
+
+    internal static CosmeticSetValidation Validate(IReadOnlyList<CosmeticSetDefinition> sets)
     {
+        ArgumentNullException.ThrowIfNull(sets);
         var contrastFailures = 0;
         var clippingFailures = 0;
         var headFailures = 0;
         var trailFailures = 0;
-        foreach (var item in Sets)
+        foreach (var item in sets)
         {
             if (Contrast(item.Primary, StandardBoard) < 3.0
                 || Contrast(item.Primary, HighContrastBoard) < 3.0)
@@ -87,19 +90,19 @@ public static class CosmeticSetCatalog
             }
         }
 
-        var duplicateSets = Sets.Count - Sets.Select(item => item.Id).Distinct().Count();
-        var duplicateRewards = Sets.Count - Sets.Select(item => item.UnlockRewardId).Distinct().Count();
+        var duplicateSets = sets.Count - sets.Select(item => item.Id).Distinct().Count();
+        var duplicateRewards = sets.Count - sets.Select(item => item.UnlockRewardId).Distinct().Count();
         return new CosmeticSetValidation(
-            Passed: Sets.Count == 8
+            Passed: sets.Count == 8
                 && contrastFailures == 0
                 && clippingFailures == 0
                 && headFailures == 0
                 && trailFailures == 0
                 && duplicateSets == 0
                 && duplicateRewards == 0,
-            SetCount: Sets.Count,
-            QuietProfileCount: Sets.Count,
-            MaximumVibeProfileCount: Sets.Count,
+            SetCount: sets.Count,
+            QuietProfileCount: sets.Count,
+            MaximumVibeProfileCount: sets.Count,
             ContrastFailureCount: contrastFailures,
             ClippingFailureCount: clippingFailures,
             HeadRecognitionFailureCount: headFailures,

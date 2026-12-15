@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document is the engineering contract for Vibe Snake. It applies to Python reference code, the pure C# rules kernel, the Godot application shell, content tools, tests, build scripts, and release automation. A change is acceptable only when it improves the intended product without making correctness, diagnosis, portability, security, or future change harder.
+This document is the engineering contract for Vibe Snake. It applies to the pure C# rules kernel, persistence layer, Godot application shell, content and repository tools, tests, build scripts, and release automation. A change is acceptable only when it improves the intended product without making correctness, diagnosis, portability, security, or future change harder.
 
 The roadmap defines what to build. Architecture documents define ownership. This document defines how every change is built and proven.
 
@@ -55,11 +55,9 @@ Godot owns scenes, input devices, windows, rendering, effects, UI, localization,
 
 Scenes and nodes must release owned resources explicitly, survive optional device and content failure, and produce a warning-free, leak-free clean exit. Presentation timing may interpolate but may never change rules cadence or outcomes.
 
-### Python reference
+### Legacy Python reference (retired)
 
-Python remains a migration oracle until the 0.3 parity and artifact gates pass. Change it only to repair a verified defect, express a shared contract, improve reference evidence, or unblock migration. New Python domain behavior needs explicit typing at public boundaries, deterministic dependency injection, focused exceptions, and tests through the real integration boundary.
-
-Do not duplicate broad new gameplay features in Python and C#. Record intentional behavior corrections in `PARITY_DECISIONS.md` and regenerate affected fixtures deterministically.
+The Python/Pygame reference runtime, test suite, package metadata, dependency locks, and Ruff hooks were retired under V030-13. The seven frozen Python-origin JSON fixtures under `tests/fixtures/shared/` remain verified natively by `RepositoryChecks` and `VibeSnake.Rules.Tests`. Record intentional behavior corrections in `PARITY_DECISIONS.md` and keep native rules and fixtures aligned.
 
 ### Persistence and content
 
@@ -89,14 +87,9 @@ Files, saves, replays, imported personalities, manifests, and content packs are 
 
 The current servicing baseline requires the exact .NET 10.0.404 SDK and the locked Microsoft.Extensions 10.0.11 hosting graph. Release provenance records the SDK that actually executes and fails if it differs from the toolchain manifest. Analyzer suppressions require a narrow scope, a written reason, and a test or invariant that protects the suppressed behavior. A future SDK or analyzer wave is reviewed against current Microsoft and Godot guidance, applied in one isolated change, and qualified across the complete matrix before it becomes the new baseline.
 
-### Python
+### Legacy Python policy (retired)
 
-- Ruff is mandatory. New or materially changed modules must satisfy the configured checks without per-file blanket suppression.
-- Use `pathlib`, context managers, explicit encodings, and argument-list subprocess calls.
-- Never use `eval`, `exec`, untrusted pickle data, shell interpolation, bare `except`, or silent exception swallowing.
-- Use `secrets` for security-sensitive randomness and injected versioned streams for gameplay randomness.
-- Keep imports free of device, network, and writable filesystem side effects where practical.
-- Tests that need SDL, saves, files, or environment variables use isolated fixtures and temporary directories.
+Active Python source, locks, and Ruff hooks have been removed from the repository under V030-13; `RepositoryContractTests` guards against accidental reintroduction of retired Python packaging or workflow steps.
 
 ### PowerShell and workflows
 
@@ -127,9 +120,9 @@ Tests must be deterministic, isolated, order-independent, and able to run repeat
 
 Coverage requirements:
 
-- Project line coverage never falls below 80 percent.
+- Every measured native module stays at or above 90 percent line and 85 percent branch coverage in CI.
 - New deterministic and persistence boundaries receive branch-oriented tests.
-- The deterministic engine and persistence boundaries reach at least 90 percent branch coverage before the 0.4 acceptance gate.
+- The deterministic engine (`VibeSnake.Rules`) and persistence (`VibeSnake.Persistence`) boundaries meet the 0.4 acceptance target of at least 90 percent branch coverage.
 - Coverage exclusions require a concrete reason and may not hide difficult production modules.
 - Mutation tests target scoring, death resolution, rules identity, replay verification, and migrations before 1.0.
 
@@ -149,7 +142,7 @@ Replay verification must authenticate its canonical payload, validate compatibil
 - Use least-privilege workflow permissions and isolated release credentials.
 - Default every workflow to read-only repository contents. Grant write permissions only on the job that performs attestation or publication.
 - Pin every external GitHub Action to a full commit SHA and retain its reviewed release tag in a comment. The quality suite checks both `.yml` and `.yaml` workflows.
-- Audit Python and NuGet dependencies in CI and before release. A known exploitable vulnerability blocks release unless an explicit, evidence-backed exception is recorded.
+- Audit NuGet dependencies (`NuGetAudit` with `all` / `low` and `--locked-mode`) in CI and before release. A known exploitable vulnerability blocks release unless an explicit, evidence-backed exception is recorded.
 - Retain dependency locks, artifact SHA-256 manifests, an SBOM or equivalent inventory, and build provenance.
 - Build release artifacts from a clean version-controlled revision on an isolated hosted runner.
 - Verify provenance and artifact digests before promotion.
@@ -157,9 +150,9 @@ Replay verification must authenticate its canonical payload, validate compatibil
 
 Content hashes prove reviewed-byte integrity. Platform signatures and build attestations prove origin. Neither replaces schema validation, runtime isolation, or player-facing recovery.
 
-The committed Dependabot policy covers pip, both NuGet roots, and GitHub Actions. Repository vulnerability alerts and Dependabot security updates are enabled and were verified through the GitHub API on 2026-08-13. Routine version-update pull requests remain disabled while the repository keeps one public `main` branch; vulnerability audits in CI remain release-blocking, and dependency or action updates are reviewed as isolated qualification changes. The committed policy test verifies ecosystem coverage only, while the release checklist owns the live repository-setting check. Packaging workflows install build tools from the hash-locked CI graph rather than upgrading from the network.
+The committed Dependabot policy covers both NuGet roots (`/native` and `/game`) and GitHub Actions. Repository vulnerability alerts and Dependabot security updates are enabled and were verified through the GitHub API on 2026-08-13. Routine version-update pull requests remain disabled while the repository keeps one public `main` branch; vulnerability audits in CI remain release-blocking, and dependency or action updates are reviewed as isolated qualification changes. The committed policy test verifies ecosystem coverage only, while the release checklist owns the live repository-setting check.
 
-GitHub CodeQL default setup analyzes Actions, C#, and Python with the default query suite and remote threat model on a weekly schedule; its first three-language analysis passed on 2026-08-13, and its one initial workflow alert was fixed rather than dismissed. Repository Actions policy permits GitHub-owned actions only and requires immutable commit-SHA references. The active default-branch ruleset blocks deletion and non-fast-forward updates and requires the aggregate `CI complete` check, whose job fails unless Python quality, native rules, packaged player smoke, and cross-bound release-matrix jobs all succeed. The repository-admin role has an explicit always-bypass so the documented single-maintainer direct-to-main workflow remains possible; every bypassed revision still has to become green before `player-*` can publish.
+GitHub CodeQL default setup analyzes Actions and C# with the default query suite and remote threat model on a weekly schedule; its initial workflow alert was fixed rather than dismissed. Repository Actions policy permits GitHub-owned actions only and requires immutable commit-SHA references. The active default-branch ruleset blocks deletion and non-fast-forward updates and requires the aggregate `CI complete` check, whose job fails unless native quality, native rules, packaged player smoke, and cross-bound release-matrix jobs all succeed. The repository-admin role has an explicit always-bypass so the documented single-maintainer direct-to-main workflow remains possible; every bypassed revision still has to become green before `player-*` can publish.
 
 The immutable `player-*` source release runs only for the exact same-repository `main` push revision that completed CI successfully. The workflow has no manual-dispatch or pull-request checkout path, so its later write-token publisher consumes artifacts only from that qualified source path.
 
@@ -187,14 +180,12 @@ Automatic QA owns correctness, determinism, compatibility, stress, and reproduci
 
 The canonical commands are maintained in [TESTING.md](TESTING.md) and [DEVELOPMENT.md](../guides/DEVELOPMENT.md). At minimum, applicable changes must pass:
 
-1. Dependency-lock freshness, full-tree Ruff, executable source policy, and documentation validation.
+1. Executable source policy, documentation validation, Agent Knowledge, and offline agent interoperability checks via `RepositoryChecks`.
 2. Source content and pack validation.
-3. Shared fixture regeneration checks.
-4. Python tests with the 80 percent line floor.
-5. Locked C# restore, transitive NuGet audit, warning-free build, formatting, analyzers, tests, and coverage.
-6. Real Godot import and deterministic scene smoke.
-7. Exported-player smoke and artifact inspection for artifact-affecting changes.
-8. Resolved Python-lock and NuGet vulnerability audits.
+3. Frozen shared fixture verification checks.
+4. Locked C# restore (`--locked-mode`), transitive NuGet audit, warning-free Release build, `dotnet format --verify-no-changes`, analyzers, native xUnit tests, and Coverlet 10 per-module line/branch coverage floors.
+5. Real Godot import and deterministic scene smoke.
+6. Exported-player smoke and artifact inspection for artifact-affecting changes.
 
 CI must run the same gates. Local success is necessary but does not replace hosted platform evidence.
 

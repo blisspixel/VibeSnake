@@ -4,7 +4,7 @@ The current development revision does not meet this checklist. See [STATUS.md](S
 
 ## First native alpha checkpoint
 
-- [x] One canonical SemVer controls native identity and release tags, with an explicit PEP 440 mapping for Python packages.
+- [x] One canonical SemVer controls native identity and release tags.
 - [x] Source snapshots cannot publish versioned releases.
 - [x] Native alpha assembly requires the exact Windows, macOS, and Linux Release matrix, deterministic package hashes, manifests, checksums, and detached provenance.
 - [x] Alpha assets are named and disclosed as unsigned previews without changing stable publication eligibility.
@@ -55,11 +55,11 @@ The current development revision does not meet this checklist. See [STATUS.md](S
 
 ## Automated quality
 
-- [x] Ruff formatting and lint gates pass locally.
-- [x] Source policy and dependency-lock freshness checks pass locally.
+- [x] C# formatting (`dotnet format --verify-no-changes`), .NET 10 analyzers (`TreatWarningsAsErrors`), and locked NuGet restore/audit pass locally.
+- [x] Source policy and frozen shared fixture checks pass locally.
 - [x] Documentation link check passes locally.
-- [x] Deterministic tests pass locally on Python 3.11, 3.12, 3.13, and 3.14.
-- [x] The temporary Python reference suite meets its 80 percent line-coverage floor, and every measured native module meets the separate 90 percent line and 85 percent branch floors.
+- [x] Native deterministic, persistence, security, metamorphic, and repository-contract tests pass locally on exact .NET SDK 10.0.404.
+- [x] Every measured native module meets its 90 percent line and 85 percent branch CI floors, and both `VibeSnake.Rules` and `VibeSnake.Persistence` exceed the 0.4 acceptance target of 90 percent branch coverage.
 - [x] New gameplay behavior has integration tests through public boundaries.
 - [x] Save migration fixtures cover the previous unversioned format.
 - [x] Built-artifact smoke test runs outside the checkout.
@@ -72,7 +72,7 @@ The current development revision does not meet this checklist. See [STATUS.md](S
 - [ ] Balance reports have no unreviewed dominant strategy, useless power, impossible seed, or extreme outlier.
 - [x] AI channel automation proves equal rules, policy separation, no stalls, commentary coverage, repeated switching, deterministic replay, and immediate same-seed challenge behavior.
 - [x] Broadcast Tour validation finds no unreachable event, dependency cycle, impossible goal, duplicate reward, grind outlier, score-category contamination, or save-migration failure.
-- [x] Every measured native module meets the current 90 percent line and 85 percent branch gates; 0.4 still raises the branch target to 90 percent.
+- [x] Every measured native module meets the 90 percent line and 85 percent branch CI gates, and both `VibeSnake.Rules` and `VibeSnake.Persistence` meet the 0.4 target of at least 90 percent branch coverage.
 - [ ] Release artifacts include checksums, a dependency inventory or SBOM, and provenance.
 
 ## Input, display, and accessibility
@@ -136,7 +136,7 @@ The current development revision does not meet this checklist. See [STATUS.md](S
 - [ ] Private vulnerability reporting is enabled and its end-to-end report flow is tested.
 - [ ] A concrete private conduct-reporting route is published and tested before contributions or official community spaces open.
 - [x] Dependabot alerts and security updates are enabled; the GitHub API verified alerts plus unpaused automated security fixes on 2026-08-13, and every proposed fix still follows the project's review policy.
-- [x] CodeQL default setup analyzes Actions, C#, and Python weekly; the first default-suite scan passed on 2026-08-13, and its one initial workflow alert was fixed rather than dismissed.
+- [x] CodeQL default setup analyzes Actions and C# weekly; its initial workflow alert was fixed rather than dismissed.
 - [x] Repository Actions policy permits GitHub-owned actions only and requires immutable commit-SHA references; the committed workflow test independently rejects tags and unapproved actions.
 - [x] The active default-branch ruleset requires the aggregate `CI complete` check and prevents force pushes and deletion. The repository-admin role retains an explicit always-bypass for the documented single-maintainer direct-to-main workflow; a bypassed revision cannot publish `player-*` until the complete CI workflow succeeds.
 - [ ] Repository description, topics, issue forms, support links, and security links resolve from a clean signed-out browser session.
@@ -145,35 +145,31 @@ The current development revision does not meet this checklist. See [STATUS.md](S
 ## Final commands
 
 ```powershell
-python -m pip_audit --strict --disable-pip --require-hashes --requirement requirements-ci.lock
-python -m pip_audit --strict --disable-pip --require-hashes --requirement requirements-runtime.lock
-python -m ruff format --check src tests scripts
-python -m ruff check src tests scripts
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- source .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- all .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- plugin integrations/vibesnake-agent-plugin
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- knowledge .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- interop .
+dotnet restore native/VibeSnake.slnx --locked-mode
+dotnet build native/VibeSnake.slnx --configuration Release --no-restore
+dotnet format native/VibeSnake.slnx --verify-no-changes --no-restore
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- source .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- all .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- plugin integrations/vibesnake-agent-plugin
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- knowledge .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- interop .
 ./scripts/package_agent_plugin.ps1 -OutputRoot TestResults/agent-plugin -Force
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- plugin TestResults/agent-plugin/portable/vibesnake-agent --require-mcp
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- plugin TestResults/agent-plugin/portable/vibesnake-agent --require-mcp
 ./scripts/package_agent_host.ps1 -OutputRoot TestResults/agent-host -Force
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- screenshots .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- badges .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- logo .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- inventory-release .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- materials-candidate C:\retained-vibesnake-evidence\release-materials\candidate.json 0123456789abcdef0123456789abcdef01234567 C:\retained-vibesnake-evidence\release-materials\decision.json .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- rehearsal-record C:\retained-vibesnake-evidence\release-rehearsal\record.json 0123456789abcdef0123456789abcdef01234567 C:\retained-vibesnake-evidence\release-rehearsal\decision.json .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- stable-record C:\retained-vibesnake-evidence\stable-promotion\record.json 0123456789abcdef0123456789abcdef01234567 C:\retained-vibesnake-evidence\stable-promotion\decision.json .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- movement .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- core-rules .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- shield .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- phase-shift .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- last-stand .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- remaining-powers .
-dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj -- achievement-candidates .
-python -m vibesnake.qa --seeds 0 1 2 3 4 --steps 500 --output qa_reports/core.json
-python -m pytest --cov=vibesnake --cov-report=term-missing --cov-report=xml
-python -m build
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- screenshots .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- badges .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- logo .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- inventory-release .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- materials-candidate C:\retained-vibesnake-evidence\release-materials\candidate.json 0123456789abcdef0123456789abcdef01234567 C:\retained-vibesnake-evidence\release-materials\decision.json .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- rehearsal-record C:\retained-vibesnake-evidence\release-rehearsal\record.json 0123456789abcdef0123456789abcdef01234567 C:\retained-vibesnake-evidence\release-rehearsal\decision.json .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- stable-record C:\retained-vibesnake-evidence\stable-promotion\record.json 0123456789abcdef0123456789abcdef01234567 C:\retained-vibesnake-evidence\stable-promotion\decision.json .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- movement .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- core-rules .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- shield .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- phase-shift .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- last-stand .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- remaining-powers .
+dotnet run --project native/tools/RepositoryChecks/RepositoryChecks.csproj --configuration Release --no-build -- achievement-candidates .
 ./scripts/test_native.ps1
 ./scripts/test_native_export.ps1 -BuildMode Release
 ```

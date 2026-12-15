@@ -80,29 +80,32 @@ public static class BroadcastTourCatalog
         Event("crown-stillwater", BroadcastTourTier.CrownBroadcast, ulong.MaxValue, "zen_master", "flow_signal", ["crown-edge"], Goal("survive-1800", ProgressionMetric.LongestSurvivalTicks, 1_800, "Survive 1,800 rules steps."), Goal("score-1000", ProgressionMetric.HighestScore, 1_000, "Score 1,000 points.", true), Reward("broadcast-theme:crown", ProgressionRewardKind.BroadcastTheme, "Crown Broadcast Theme")),
     ];
 
-    public static BroadcastTourValidation Validate()
+    public static BroadcastTourValidation Validate() => Validate(Events);
+
+    internal static BroadcastTourValidation Validate(IReadOnlyList<BroadcastTourEvent> events)
     {
-        var ids = Events.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-        var duplicateRewards = Events
+        ArgumentNullException.ThrowIfNull(events);
+        var ids = events.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var duplicateRewards = events
             .GroupBy(item => item.Reward.Id, StringComparer.Ordinal)
             .Count(group => group.Count() > 1);
-        var missingCopy = Events.Count(item =>
+        var missingCopy = events.Count(item =>
             string.IsNullOrWhiteSpace(item.IntroCopyId)
             || string.IsNullOrWhiteSpace(item.PostRunCopyId)
             || string.IsNullOrWhiteSpace(item.RetryCopyId)
             || string.IsNullOrWhiteSpace(item.ReplayCopyId)
             || string.IsNullOrWhiteSpace(item.AccessibilityCopyId));
-        var contaminated = Events.Count(item =>
+        var contaminated = events.Count(item =>
             item.ModeId != RunModeCatalog.VibeId
             || item.ModeVersion != RunModeCatalog.CurrentModeVersion
             || item.RulesetId != SnakeRun.RulesetId
             || item.RulesVersion != SnakeRun.RulesVersion
             || item.ScoreCategoryId != RunModeCatalog.VibeAdaptiveScoreCategoryId
             || !item.PracticeNoncompetitive);
-        var impossible = Events.Count(item =>
+        var impossible = events.Count(item =>
             !IsGoalPossible(item.PrimaryGoal)
             || (item.StyleGoal is { } style && !IsGoalPossible(style)));
-        var mechanicalRewards = Events.Count(item => !IsExpressionReward(item.Reward.Kind));
+        var mechanicalRewards = events.Count(item => !IsExpressionReward(item.Reward.Kind));
         string[] knownStationIds =
         [
             "flow_signal",
@@ -114,13 +117,13 @@ public static class BroadcastTourCatalog
             "the_strike",
             "underground_scales",
         ];
-        var unknownContexts = Events.Count(item =>
+        var unknownContexts = events.Count(item =>
             AiPersonalityCatalog.BuiltIn.All(rival => rival.Id != item.RivalId)
             || !knownStationIds.Contains(item.StationId, StringComparer.Ordinal));
-        var cycleCount = CountDependencyCycles(ids);
-        var reachable = CountReachable(ids);
+        var cycleCount = CountDependencyCycles(events, ids);
+        var reachable = CountReachable(events, ids);
         return new BroadcastTourValidation(
-            Passed: Events.Count == 12
+            Passed: events.Count == 12
                 && duplicateRewards == 0
                 && missingCopy == 0
                 && contaminated == 0
@@ -128,9 +131,9 @@ public static class BroadcastTourCatalog
                 && mechanicalRewards == 0
                 && unknownContexts == 0
                 && cycleCount == 0
-                && reachable == Events.Count,
-            EventCount: Events.Count,
-            TierCount: Events.Select(item => item.Tier).Distinct().Count(),
+                && reachable == events.Count,
+            EventCount: events.Count,
+            TierCount: events.Select(item => item.Tier).Distinct().Count(),
             ReachableEventCount: reachable,
             DuplicateRewardCount: duplicateRewards,
             DependencyCycleCount: cycleCount,
@@ -208,12 +211,14 @@ public static class BroadcastTourCatalog
     private static bool IsExpressionReward(ProgressionRewardKind kind) =>
         Enum.IsDefined(kind);
 
-    private static int CountDependencyCycles(IReadOnlySet<string> ids)
+    private static int CountDependencyCycles(
+        IReadOnlyList<BroadcastTourEvent> events,
+        IReadOnlySet<string> ids)
     {
         var cycles = 0;
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in Events)
+        foreach (var item in events)
         {
             Visit(item.Id);
         }
@@ -233,7 +238,7 @@ public static class BroadcastTourCatalog
                 return;
             }
 
-            var item = Events.Single(candidate => candidate.Id == id);
+            var item = events.First(candidate => candidate.Id == id);
             foreach (var prerequisite in item.PrerequisiteEventIds.Where(ids.Contains))
             {
                 Visit(prerequisite);
@@ -244,14 +249,16 @@ public static class BroadcastTourCatalog
         }
     }
 
-    private static int CountReachable(HashSet<string> ids)
+    private static int CountReachable(
+        IReadOnlyList<BroadcastTourEvent> events,
+        HashSet<string> ids)
     {
         var reachable = new HashSet<string>(StringComparer.Ordinal);
         var changed = true;
         while (changed)
         {
             changed = false;
-            foreach (var item in Events)
+            foreach (var item in events)
             {
                 if (!reachable.Contains(item.Id)
                     && item.PrerequisiteEventIds.All(prerequisite =>
