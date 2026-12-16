@@ -58,7 +58,7 @@ The current development revision does not meet this checklist. See [STATUS.md](S
 - [x] C# formatting (`dotnet format --verify-no-changes`), .NET 10 analyzers (`TreatWarningsAsErrors`), and locked NuGet restore/audit pass locally.
 - [x] Source policy and frozen shared fixture checks pass locally.
 - [x] Documentation link check passes locally.
-- [x] Native deterministic, persistence, security, metamorphic, and repository-contract tests pass locally on exact .NET SDK 10.0.404.
+- [x] Native deterministic, persistence, security, metamorphic, and repository-contract tests pass locally on exact .NET SDK 10.0.405.
 - [x] Every measured native module meets its 90 percent line and 85 percent branch CI floors, and both `VibeSnake.Rules` and `VibeSnake.Persistence` exceed the 0.4 acceptance target of 90 percent branch coverage.
 - [x] New gameplay behavior has integration tests through public boundaries.
 - [x] Save migration fixtures cover the previous unversioned format.

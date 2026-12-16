@@ -33,13 +33,13 @@ sources:
     resource: https://modelcontextprotocol.io/specification/2026-07-28
     title: "Model Context Protocol 2026-07-28 specification"
   - id: mcp-csharp-sdk
-    resource: https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.2.0
-    title: "Official C# SDK 2.2.0 release"
+    resource: https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.4.1
+    title: "Official C# SDK 2.4.1 release"
 ---
 # Versions
 
-The host version is `0.18.5`. The Agent Plugin version is `0.18.4` and targets `https://agent-plugins.org/schemas/1.0.0/plugin.schema.json`.
-The MCP server targets stable protocol `2026-07-28` through the official C# SDK `2.2.0`.
+The host version is `0.18.6`. The Agent Plugin version is `0.18.4` and targets `https://agent-plugins.org/schemas/1.0.0/plugin.schema.json`.
+The MCP server targets stable protocol `2026-07-28` through the official C# SDK `2.4.1`.
 Clients must speak the stateless MCP `2026-07-28` era: every request carries protocol metadata, optional discovery uses `server/discover`, and there is no protocol session. Legacy `initialize` handshakes are rejected and this preview provides no downlevel fallback.
 
 # Tools

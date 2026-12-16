@@ -725,6 +725,21 @@ public sealed class AgentSessionRegistry : IDisposable
         }
     }
 
+    internal string? TryDescribeLiveCapacity()
+    {
+        // Capacity preflight is a read. It must not refresh any idle lease or throw,
+        // because the call-tool filter returns the clean recoverable capacity message
+        // without the MCP SDK's generic invocation wrapper.
+        lock (_sync)
+        {
+            return _disposed
+                || _entries.Count < MaximumRetainedMatches
+                || FindEvictableKey() is not null
+                    ? null
+                    : DescribeLiveCapacity();
+        }
+    }
+
     private AgentMatchSession GetSession(string matchHandle)
     {
         ValidateHandle(matchHandle);

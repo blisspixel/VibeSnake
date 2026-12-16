@@ -7,7 +7,7 @@ External contribution intake is currently closed until the repository has tested
 ## Before changing code
 
 1. Read the [status](docs/release/STATUS.md) and [roadmap](ROADMAP.md).
-2. Install PowerShell 7 and the pinned .NET 10.0.404 SDK (`global.json`). Python is not required.
+2. Install PowerShell 7 and the pinned .NET 10.0.405 SDK (`global.json`). Python is not required.
 3. Restore locked native dependencies with `dotnet restore native/VibeSnake.slnx --locked-mode`.
 4. Check the relevant subsystem guide in the [documentation hub](docs/README.md).
 5. Apply the [code quality standards](docs/engineering/CODE_QUALITY_STANDARDS.md) to the change and its evidence.

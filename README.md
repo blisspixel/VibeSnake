@@ -75,7 +75,7 @@ Native development continues while those reviews are pending: fix control and pr
 
 ## Play from source
 
-Prerequisites are Git, PowerShell 7, and the .NET 10.0.404 SDK. The launcher checks the exact SDK before downloading anything, then installs and verifies the pinned Godot 4.7.1 .NET editor on first use, builds the native game, refreshes missing or stale imported assets, and starts it.
+Prerequisites are Git, PowerShell 7, and the .NET 10.0.405 SDK. The launcher checks the exact SDK before downloading anything, then installs and verifies the pinned Godot 4.7.1 .NET editor on first use, builds the native game, refreshes missing or stale imported assets, and starts it.
 
 Windows:
 
@@ -96,7 +96,7 @@ cd VibeSnake
 On Linux or macOS with [mise](https://mise.jdx.dev/), install the prerequisites:
 
 ```bash
-mise use -g powershell@7.6.6 dotnet@10.0.404
+mise use -g powershell@7.6.6 dotnet@10.0.405
 ```
 
 Both `scripts/install_player.sh` and `scripts/install_player.ps1` bootstrap and launch this native player directly. First use can take a few

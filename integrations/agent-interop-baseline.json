@@ -5,8 +5,8 @@
   "mcp": {
     "protocol_version": "2026-07-28",
     "sdk_package": "ModelContextProtocol",
-    "sdk_version": "2.2.0",
-    "host_version": "0.18.5",
+    "sdk_version": "2.4.1",
+    "host_version": "0.18.6",
     "transport": "stdio",
     "session_model": "stateless"
   },
@@ -138,6 +138,10 @@
       {
         "version": "0.18.5",
         "sha256": "44e94fe6a64ab65d8d922abc2c562dd5f1ae7508aa70422e579986a95bf42c0d"
+      },
+      {
+        "version": "0.18.6",
+        "sha256": "4c6e93f2cf7b4c142a2b374a17f890776bc79c1d6e8874fbcde75344e5e86c9c"
       }
     ],
     "plugin": [

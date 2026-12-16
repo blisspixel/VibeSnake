@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- PowerShell 7, Git, and the .NET SDK 10.0.404 for native development and source play.
+- PowerShell 7, Git, and the .NET SDK 10.0.405 for native development and source play.
 - Godot 4.7.1 .NET, installed and verified by the root launchers or the bootstrap script.
 - A desktop environment for visible playtesting.
 - Exact toolchain values live in [native/toolchain.json](../../native/toolchain.json).
@@ -51,7 +51,7 @@ The legacy Python CLI and runtime have been retired under V030-13; root `play.ps
 
 ## Set up the native toolchain
 
-The repository resolver in [global.json](../../global.json) requires the exact stable 10.0.404 SDK, rejects previews and other patches, and prefers a repository-local `.dotnet/` installation. Install .NET 10.0.404 through Microsoft's official package instructions or a reviewed, integrity-verified installer. A system installation is valid; a repository-local installation under `.dotnet/` is also discovered automatically. Confirm that `dotnet --version` prints `10.0.404` before qualification. Do not execute a mutable downloaded installer without an independent integrity check.
+The repository resolver in [global.json](../../global.json) requires the exact stable 10.0.405 SDK, rejects previews and other patches, and prefers a repository-local `.dotnet/` installation. Install .NET 10.0.405 through Microsoft's official package instructions or a reviewed, integrity-verified installer. A system installation is valid; a repository-local installation under `.dotnet/` is also discovered automatically. Confirm that `dotnet --version` prints `10.0.405` before qualification. Do not execute a mutable downloaded installer without an independent integrity check.
 
 Install the checksum-verified Godot build on Windows, macOS, or Linux with PowerShell 7:
 

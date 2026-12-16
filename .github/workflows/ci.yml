@@ -27,7 +27,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.404
+          dotnet-version: 10.0.405
           cache: true
           cache-dependency-path: |
             native/src/VibeSnake.AgentPlay/packages.lock.json
@@ -147,7 +147,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.404
+          dotnet-version: 10.0.405
           cache: true
           cache-dependency-path: |
             game/packages.lock.json
@@ -236,7 +236,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.404
+          dotnet-version: 10.0.405
 
       - name: Install verified Godot build
         id: godot
@@ -333,7 +333,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.404
+          dotnet-version: 10.0.405
 
       - name: Restore native repository checks
         run: >-
@@ -429,7 +429,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.404
+          dotnet-version: 10.0.405
 
       - name: Restore native repository checks
         run: >-
@@ -475,7 +475,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 10.0.404
+          dotnet-version: 10.0.405
 
       - name: Restore native repository checks
         run: >-

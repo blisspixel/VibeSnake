@@ -11,7 +11,7 @@ public sealed class AgentKnowledgeCheckTests
         {
             ["experience.md"] = "596c9b8189d8260e7d8bdd3126ea364f62ff47ae2c698f7543584954ef43cfa1",
             ["index.md"] = "7c728d11b8c9d671659112bd5b696ddfbe6929e3ef6397e6999aaaf1d69dfded",
-            ["protocol.md"] = "6fbfec775ba6aab3254749ec6437eb79a7d47b1ca8894ae9e90b1c91e8ec410d",
+            ["protocol.md"] = "39a419bfcc600db94382f17898765d52cb5e5637e3cdad3e046725cd17dd28d6",
             ["replays.md"] = "a2737d943f4b282a70b022fa52e118989f6d5cd1e6476ebef0eec391b66dd4cf",
             ["rules.md"] = "475dcc4515b6cb1810077777588d67d5e8fe2e4cdfedb720939518cfb1a89a08",
         };
@@ -51,6 +51,9 @@ public sealed class AgentKnowledgeCheckTests
         Assert.Equal(5, SectionBulletCount(experience, "# Style Contracts", "Each style"));
         Assert.Equal(8, SectionBulletCount(experience, "# Signal School", "Call `start_lesson`"));
         Assert.Contains("The rules authority is `vibesnake-core@5`", StrictText(first["rules.md"]));
+
+        var inspected = AgentKnowledgeCheck.Inspect(root, new DateOnly(2027, 2, 14));
+        Assert.True(inspected.Passed, string.Join(Environment.NewLine, inspected.Failures));
     }
 
     [Fact]
@@ -151,11 +154,11 @@ public sealed class AgentKnowledgeCheckTests
 
             File.WriteAllText(
                 baselinePath,
-                baseline.Replace("\"host_version\": \"0.18.5\"", "\"host_version\": \"9.9.9\"", StringComparison.Ordinal),
+                baseline.Replace("\"host_version\": \"0.18.6\"", "\"host_version\": \"9.9.9\"", StringComparison.Ordinal),
                 new UTF8Encoding(false));
             AssertFailure(
                 AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
-                "host source version 0.18.5 does not match baseline 9.9.9");
+                "host source version 0.18.6 does not match baseline 9.9.9");
 
             File.WriteAllBytes(baselinePath, [0xff]);
             Assert.False(AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)).Passed);
@@ -303,6 +306,113 @@ public sealed class AgentKnowledgeCheckTests
         });
     }
 
+    [Fact]
+    public void Documentation_version_guard_fails_closed_when_native_readme_or_roadmap_drifts()
+    {
+        AgentKnowledgeTestRepository.WithTemporaryRepository(root =>
+        {
+            WriteBundle(root);
+            var nativeReadmePath = InputPath(root, "native/README.md");
+            var originalNativeReadme = File.ReadAllText(nativeReadmePath, Encoding.UTF8);
+
+            File.WriteAllText(
+                nativeReadmePath,
+                originalNativeReadme.Replace("Agent Host version 0.18.6", "Agent Host version 0.18.4", StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "native/README.md does not publish current Agent Host version 0.18.6");
+
+            File.WriteAllText(
+                nativeReadmePath,
+                originalNativeReadme.Replace("style catalog resource v4", "style catalog resource v3", StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "native/README.md does not publish current style catalog resource v4");
+
+            File.WriteAllText(
+                nativeReadmePath,
+                originalNativeReadme.Replace("Rules resource v22", "Rules resource v21", StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "native/README.md does not publish current Rules resource v22");
+
+            File.WriteAllText(
+                nativeReadmePath,
+                originalNativeReadme.Replace("modes resource v2", "modes resource v1", StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "native/README.md does not publish current modes resource v2");
+
+            File.WriteAllText(
+                nativeReadmePath,
+                originalNativeReadme.Replace("Agent Plugin version 0.18.4", "Agent Plugin version 0.18.0", StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "native/README.md does not publish current Agent Plugin version 0.18.4");
+
+            File.WriteAllText(nativeReadmePath, originalNativeReadme, new UTF8Encoding(false));
+            var roadmapPath = InputPath(root, "ROADMAP.md");
+            var originalRoadmap = File.ReadAllText(roadmapPath, Encoding.UTF8);
+
+            File.WriteAllText(
+                roadmapPath,
+                originalRoadmap.Replace("at version 0.18.6", "at version 0.18.4", StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "ROADMAP.md AA-01 row does not publish current Agent Host version 0.18.6");
+
+            File.WriteAllText(
+                roadmapPath,
+                originalRoadmap.Replace("style catalog v4", "style catalog v3", StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "ROADMAP.md AA-01 row does not publish current style catalog v4");
+
+            File.WriteAllText(
+                roadmapPath,
+                "# Roadmap without AA-01\n",
+                new UTF8Encoding(false));
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "ROADMAP.md must contain exactly one AA-01 row; found 0");
+
+            File.Delete(roadmapPath);
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "required document is missing: ROADMAP.md");
+        });
+
+        AgentKnowledgeTestRepository.WithTemporaryRepository(root =>
+        AgentKnowledgeTestRepository.WithTemporaryRepository(external =>
+        {
+            WriteBundle(root);
+            var roadmapPath = InputPath(root, "ROADMAP.md");
+            var sentinel = Path.Combine(external, "roadmap-sentinel.md");
+            File.WriteAllText(sentinel, "# Sentinel\n", new UTF8Encoding(false));
+            File.Delete(roadmapPath);
+            try
+            {
+                File.CreateSymbolicLink(roadmapPath, sentinel);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                return;
+            }
+
+            AssertFailure(
+                AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
+                "roadmap must not be a link");
+        }));
+    }
+
     private static int SectionBulletCount(string text, string start, string end)
     {
         var startIndex = text.IndexOf(start, StringComparison.Ordinal);
@@ -396,6 +506,33 @@ internal static class AgentKnowledgeTestRepository
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllText(target, "# Knowledge source\n", new UTF8Encoding(false));
         }
+
+        WriteLinkFreeDocFixtures(targetRoot);
+    }
+
+    private static void WriteLinkFreeDocFixtures(string targetRoot)
+    {
+        var nativeReadmePath = Path.Combine(targetRoot, "native", "README.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(nativeReadmePath)!);
+        File.WriteAllText(
+            nativeReadmePath,
+            "# Native Foundation\n\n"
+            + "Agent Host version 0.18.6 and Agent Plugin version 0.18.4. "
+            + "Rules resource v22, modes resource v2, identity resource v3, "
+            + "style catalog resource v4, and Signal School resource v4.\n",
+            new UTF8Encoding(false));
+
+        var roadmapPath = Path.Combine(targetRoot, "ROADMAP.md");
+        File.WriteAllText(
+            roadmapPath,
+            "# Roadmap\n\n"
+            + "| Order | Work package | Status | Depends on | Exit evidence |\n"
+            + "| --- | --- | --- | --- | --- |\n"
+            + "| AA-01 | Local agent connection | Implemented preview | AA-00 | "
+            + "MCP 2026-07-28 stdio host foundation at version 0.18.6 with seventeen current "
+            + "closed tools and eight resources (rules resource v22, modes resource v2, "
+            + "style catalog v4) |\n",
+            new UTF8Encoding(false));
     }
 
     internal static void Write(string targetRoot)

@@ -340,7 +340,7 @@ public sealed partial class RepositoryContractTests
         using var globalDoc = JsonDocument.Parse(ReadText("global.json"));
         using var toolchainDoc = JsonDocument.Parse(ReadText("native/toolchain.json"));
         var sdkVersion = globalDoc.RootElement.GetProperty("sdk").GetProperty("version").GetString();
-        Assert.Equal("10.0.404", sdkVersion);
+        Assert.Equal("10.0.405", sdkVersion);
         Assert.Equal("disable", globalDoc.RootElement.GetProperty("sdk").GetProperty("rollForward").GetString());
         Assert.False(globalDoc.RootElement.GetProperty("sdk").GetProperty("allowPrerelease").GetBoolean());
         Assert.Equal(sdkVersion, toolchainDoc.RootElement.GetProperty("dotnetSdk").GetProperty("version").GetString());
@@ -392,8 +392,8 @@ public sealed partial class RepositoryContractTests
                 element => element.Attribute("Include")!.Value,
                 element => element.Attribute("Version")!.Value,
                 StringComparer.Ordinal);
-        Assert.Equal("10.0.11", packages["Microsoft.Extensions.Hosting"]);
-        Assert.Equal("10.0.11", packages["Microsoft.Extensions.Caching.Abstractions"]);
+        Assert.Equal("10.0.16", packages["Microsoft.Extensions.Hosting"]);
+        Assert.Equal("10.0.16", packages["Microsoft.Extensions.Caching.Abstractions"]);
 
         // Retired Python runtime and packaging files must remain absent.
         Assert.False(Directory.Exists(Path.Combine(RepositoryRoot, "src", "vibesnake")));

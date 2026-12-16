@@ -1345,8 +1345,11 @@ public sealed class AgentHostTests
         var playbook = AgentResources.GetPlaybook();
 
         Assert.Equal(
-            "vibesnake-agent-rules-resource-v21",
+            "vibesnake-agent-rules-resource-v22",
             rules.RootElement.GetProperty("contract").GetString());
+        Assert.Equal(
+            "vibesnake-agent-modes-resource-v2",
+            modes.RootElement.GetProperty("contract").GetString());
         var archive = rules.RootElement.GetProperty("archive");
         Assert.Equal(
             AgentExhibitionArchiveV2.Contract,
@@ -2172,7 +2175,7 @@ public sealed class AgentHostTests
         Assert.NotNull(host.Services);
         Assert.NotNull(defaultHost.Services);
         Assert.Equal("vibesnake-agent-host", Program.HostName);
-        Assert.Equal("0.18.5", Program.HostVersion);
+        Assert.Equal("0.18.6", Program.HostVersion);
         Assert.Throws<ArgumentNullException>(() =>
             Program.CreateHostApplicationBuilder(null!, temporary.Path));
     }
@@ -2881,7 +2884,7 @@ public sealed class AgentHostTests
             resource => resource.Uri == "vibesnake://agent/qualification");
         var rulesText = Assert.IsType<TextResourceContents>(Assert.Single(rules.Contents));
         Assert.Contains(
-            "vibesnake-agent-rules-resource-v21",
+            "vibesnake-agent-rules-resource-v22",
             rulesText.Text,
             StringComparison.Ordinal);
         Assert.False(moved.IsError ?? false);
@@ -3258,6 +3261,642 @@ public sealed class AgentHostTests
         Assert.Equal("open", reachableCriteria[0].GetProperty("feasibility").GetString());
         Assert.Equal("open", reachableCriteria[1].GetProperty("feasibility").GetString());
     }
+
+    [Fact]
+    public void Classic_hunger_clock_remains_constant_and_resources_publish_starvation_contract()
+    {
+        using var modes = JsonDocument.Parse(AgentResources.GetModes());
+        Assert.Equal(
+            "vibesnake-agent-modes-resource-v2",
+            modes.RootElement.GetProperty("contract").GetString());
+        var modeEntries = modes.RootElement
+            .GetProperty("modes")
+            .EnumerateArray()
+            .ToDictionary(entry => entry.GetProperty("id").GetString()!, StringComparer.Ordinal);
+        Assert.False(modeEntries[RunModeCatalog.ClassicId].GetProperty("starvation_enabled").GetBoolean());
+        Assert.True(modeEntries[RunModeCatalog.VibeId].GetProperty("starvation_enabled").GetBoolean());
+
+        using var rules = JsonDocument.Parse(AgentResources.GetRules());
+        var hungerClock = rules.RootElement.GetProperty("hunger_clock").GetString()!;
+        Assert.Contains("classic", hungerClock, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("hunger_ticks_remaining", hungerClock, StringComparison.Ordinal);
+        Assert.Contains("hunger_maximum_ticks", hungerClock, StringComparison.Ordinal);
+        Assert.Contains("hunger_warning_ticks", hungerClock, StringComparison.Ordinal);
+        Assert.Contains("constant", hungerClock, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("starvation", hungerClock, StringComparison.OrdinalIgnoreCase);
+
+        using var temporary = new AgentHostTemporaryDirectory();
+        using var registry = CreateRegistry(temporary.Path, handle: "match_classic_hunger");
+        var started = registry.StartMatch(
+            RunModeCatalog.ClassicId,
+            AgentSeedVisibility.Open,
+            "42",
+            maximumSteps: 20);
+        var initial = started.Observation;
+        Assert.Equal(initial.HungerMaximumTicks, initial.HungerTicksRemaining);
+
+        var current = initial;
+        for (var step = 0; step < 5; step++)
+        {
+            var moved = registry.PlayMove(
+                started.MatchHandle,
+                $"classic-step-{step}",
+                current.Tick,
+                current.StateHash,
+                AgentAction.Continue);
+            Assert.True(moved.Accepted);
+            current = moved.Observation;
+            Assert.Equal(initial.HungerTicksRemaining, current.HungerTicksRemaining);
+            Assert.Equal(initial.HungerMaximumTicks, current.HungerMaximumTicks);
+            Assert.Equal(initial.HungerWarningTicks, current.HungerWarningTicks);
+        }
+
+        using var vibeRegistry = CreateRegistry(temporary.Path, handle: "match_vibe_hunger");
+        var vibeStarted = vibeRegistry.StartMatch(
+            RunModeCatalog.VibeId,
+            AgentSeedVisibility.Open,
+            "42",
+            maximumSteps: 20);
+        var vibeMoved = vibeRegistry.PlayMove(
+            vibeStarted.MatchHandle,
+            "vibe-step-0",
+            vibeStarted.Observation.Tick,
+            vibeStarted.Observation.StateHash,
+            AgentAction.Continue);
+        Assert.True(vibeMoved.Accepted);
+        Assert.True(
+            vibeMoved.Observation.HungerTicksRemaining < vibeStarted.Observation.HungerTicksRemaining);
+    }
+
+    [Fact]
+    public void Rules_resource_power_catalog_matches_compiled_PowerKind_and_live_rules_behavior()
+    {
+        using var rules = JsonDocument.Parse(AgentResources.GetRules());
+        var entries = rules.RootElement
+            .GetProperty("power_catalog")
+            .EnumerateArray()
+            .ToArray();
+        var compiledKinds = Enum.GetValues<PowerKind>();
+        Assert.Equal(compiledKinds.Length, entries.Length);
+
+        var byId = entries.ToDictionary(
+            entry => entry.GetProperty("id").GetString()!,
+            StringComparer.Ordinal);
+        Assert.Equal(compiledKinds.Length, byId.Count);
+
+        var config = RunModeCatalog.CreateConfig(RunModeCatalog.Vibe);
+        foreach (var kind in compiledKinds)
+        {
+            var wireId = JsonNamingPolicy.SnakeCaseLower.ConvertName(kind.ToString());
+            Assert.True(byId.ContainsKey(wireId), $"Missing power_catalog entry for {wireId}.");
+            var entry = byId[wireId];
+            var decision = PowerDecisionCatalog.Get(kind);
+
+            Assert.False(string.IsNullOrWhiteSpace(entry.GetProperty("display_name").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(entry.GetProperty("effect").GetString()));
+            Assert.Equal(
+                JsonNamingPolicy.SnakeCaseLower.ConvertName(decision.Family.ToString()),
+                entry.GetProperty("family").GetString());
+            Assert.Equal(
+                JsonNamingPolicy.SnakeCaseLower.ConvertName(decision.StatePresentation.ToString()),
+                entry.GetProperty("state_kind").GetString());
+            var activatesOnCollect = entry.GetProperty("activates_on_collect").GetBoolean();
+            var canPreventCollision = entry.GetProperty("can_prevent_collision").GetBoolean();
+            var emitsCollisionPrevented = entry.GetProperty("emits_collision_prevented_event").GetBoolean();
+            var canPreventStarvation = entry.GetProperty("can_prevent_starvation").GetBoolean();
+            Assert.True(activatesOnCollect);
+
+            // Prove activates_on_collect against live SnakeRun.
+            var collectRun = SnakeRun.CreateForTesting(
+                config,
+                [new GridPoint(2, 5), new GridPoint(3, 5), new GridPoint(4, 5)],
+                Direction.Right,
+                food: new GridPoint(20, 20),
+                hungerTicksRemaining: config.StarvationTicks,
+                powerPickup: new PowerPickup(kind, new GridPoint(5, 5), visibilityTicksRemaining: 10));
+            var collectStep = collectRun.Step();
+            Assert.Contains(
+                collectStep.OrderedEvents,
+                item => item.Kind == RunEventKind.PowerCollected && item.Power == kind);
+            Assert.Contains(
+                collectStep.OrderedEvents,
+                item => item.Kind == RunEventKind.PowerActivated && item.Power == kind);
+
+            // Prove can_prevent_collision and emits_collision_prevented_event against live SnakeRun.
+            var collisionRun = CreateRunWithActivePower(
+                config,
+                kind,
+                body:
+                [
+                    new GridPoint(1, 1),
+                    new GridPoint(1, 2),
+                    new GridPoint(2, 2),
+                    new GridPoint(3, 2),
+                    new GridPoint(3, 1),
+                    new GridPoint(2, 1),
+                ],
+                direction: Direction.Down,
+                hungerTicksRemaining: config.StarvationTicks);
+            var collisionStep = collisionRun.Step();
+            Assert.Equal(canPreventCollision, collisionRun.Status == RunStatus.Running);
+            Assert.Equal(
+                emitsCollisionPrevented,
+                collisionStep.OrderedEvents.Any(item =>
+                    item.Kind == RunEventKind.CollisionPrevented && item.Power == kind));
+
+            // Prove can_prevent_starvation against live SnakeRun (fixed hunger drain).
+            var fixedHungerConfig = RunModeCatalog.CreateConfig(
+                RunModeCatalog.Vibe,
+                enableAdaptation: false);
+            var starvationRun = CreateRunWithActivePower(
+                fixedHungerConfig,
+                kind,
+                body: [new GridPoint(2, 5), new GridPoint(3, 5), new GridPoint(4, 5)],
+                direction: Direction.Right,
+                hungerTicksRemaining: 1);
+            var starvationStep = starvationRun.Step();
+            Assert.Equal(canPreventStarvation, starvationRun.Status == RunStatus.Running);
+            if (canPreventStarvation)
+            {
+                Assert.Contains(
+                    starvationStep.OrderedEvents,
+                    item => item.Kind == RunEventKind.CollisionPrevented
+                        && item.Cause == DeathCause.Starvation
+                        && item.Power == kind);
+            }
+            else
+            {
+                Assert.Equal(DeathCause.Starvation, starvationRun.DeathCause);
+            }
+        }
+    }
+
+    [Fact]
+    public void Passport_validation_filter_rejects_every_field_cleanly_on_start_match_and_start_lesson()
+    {
+        static JsonElement JsonValue(object? value) => JsonSerializer.SerializeToElement(value);
+
+        static Dictionary<string, object?> ValidPassport(string actionProfile = AgentPassportV4.FourDirectionActionProfile) =>
+            new(StringComparer.Ordinal)
+            {
+                ["schema"] = AgentPassportV4.Contract,
+                ["agent_id"] = "filter-agent",
+                ["policy_version"] = "policy-1",
+                ["display_name"] = "Filter Agent",
+                ["avatar_id"] = "redline",
+                ["accent_id"] = "coil-gold",
+                ["station_id"] = "global_coil",
+                ["observation_profile"] = AgentPassportV4.SymbolicStepObservationProfile,
+                ["action_profile"] = actionProfile,
+            };
+
+        static Dictionary<string, JsonElement> StartArgs(
+            string tool,
+            Dictionary<string, object?> passport,
+            string? actionProfile = null)
+        {
+            var args = tool == "start_match"
+                ? new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+                {
+                    ["modeId"] = JsonValue("classic"),
+                    ["seedVisibility"] = JsonValue("open"),
+                    ["passport"] = JsonValue(passport),
+                }
+                : new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+                {
+                    ["lessonId"] = JsonValue(AgentSignalSchoolCatalog.FirstTurnId),
+                    ["passport"] = JsonValue(passport),
+                };
+            if (actionProfile is not null)
+            {
+                args["actionProfile"] = JsonValue(actionProfile);
+            }
+
+            return args;
+        }
+
+        static string AssertCleanRejection(
+            string tool,
+            Dictionary<string, JsonElement> args,
+            string expectedField,
+            string expectedSnippet)
+        {
+            var result = Assert.IsType<CallToolResult>(
+                AgentToolArgumentFilter.TryValidatePassport(new CallToolRequestParams
+                {
+                    Name = tool,
+                    Arguments = args,
+                }));
+            Assert.True(result.IsError);
+            var text = Assert.Single(result.Content.OfType<TextContentBlock>()).Text;
+            var expectedEnd = tool == "start_lesson"
+                ? "No lesson was started."
+                : "No match was started.";
+            Assert.Contains(expectedField, text, StringComparison.Ordinal);
+            Assert.Contains(expectedSnippet, text, StringComparison.Ordinal);
+            Assert.Contains("vibesnake://agent/identity", text, StringComparison.Ordinal);
+            Assert.EndsWith(expectedEnd, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("An error occurred invoking", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("(Parameter ", text, StringComparison.Ordinal);
+            return text;
+        }
+
+        // Non-start tools, null arguments, absent/null passport, and valid passports pass cleanly.
+        Assert.Throws<ArgumentNullException>(() => AgentToolArgumentFilter.TryValidatePassport(null!));
+        Assert.Null(AgentToolArgumentFilter.TryValidatePassport(new CallToolRequestParams { Name = "observe_match" }));
+        Assert.Null(AgentToolArgumentFilter.TryValidatePassport(new CallToolRequestParams { Name = "start_match" }));
+        Assert.Null(AgentToolArgumentFilter.TryValidatePassport(new CallToolRequestParams
+        {
+            Name = "start_match",
+            Arguments = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+            {
+                ["modeId"] = JsonValue("classic"),
+                ["seedVisibility"] = JsonValue("open"),
+                ["passport"] = JsonValue(null),
+            },
+        }));
+
+        foreach (var tool in new[] { "start_match", "start_lesson" })
+        {
+            Assert.Null(AgentToolArgumentFilter.TryValidatePassport(new CallToolRequestParams
+            {
+                Name = tool,
+                Arguments = StartArgs(tool, ValidPassport()),
+            }));
+            var minimalValid = ValidPassport();
+            minimalValid.Remove("observation_profile");
+            minimalValid.Remove("action_profile");
+            Assert.Null(AgentToolArgumentFilter.TryValidatePassport(new CallToolRequestParams
+            {
+                Name = tool,
+                Arguments = StartArgs(tool, minimalValid),
+            }));
+
+            // Unexpected field inside passport.
+            var extraField = ValidPassport();
+            extraField["legacy_name"] = "nope";
+            AssertCleanRejection(tool, StartArgs(tool, extraField), "unexpected field(s)", "\"legacy_name\"");
+
+            // Missing each required field.
+            foreach (var requiredField in new[]
+            {
+                "schema",
+                "agent_id",
+                "policy_version",
+                "display_name",
+                "avatar_id",
+                "accent_id",
+                "station_id",
+            })
+            {
+                var missing = ValidPassport();
+                missing.Remove(requiredField);
+                AssertCleanRejection(tool, StartArgs(tool, missing), $"passport.{requiredField}", "missing");
+            }
+
+            // Wrong values and wrong JSON types for every field.
+            var badSchema = ValidPassport();
+            badSchema["schema"] = "vibesnake-agent-passport-v3";
+            AssertCleanRejection(tool, StartArgs(tool, badSchema), "passport.schema", "\"vibesnake-agent-passport-v3\"");
+
+            var numericSchema = ValidPassport();
+            numericSchema["schema"] = 4;
+            AssertCleanRejection(tool, StartArgs(tool, numericSchema), "passport.schema", "a number");
+
+            var badAgentId = ValidPassport();
+            badAgentId["agent_id"] = "bad agent!";
+            AssertCleanRejection(tool, StartArgs(tool, badAgentId), "passport.agent_id", "\"bad agent!\"");
+
+            var longAgentId = ValidPassport();
+            longAgentId["agent_id"] = new string('a', 65);
+            AssertCleanRejection(tool, StartArgs(tool, longAgentId), "passport.agent_id", "...");
+
+            var numericAgentId = ValidPassport();
+            numericAgentId["agent_id"] = 42;
+            AssertCleanRejection(tool, StartArgs(tool, numericAgentId), "passport.agent_id", "a number");
+
+            var badPolicy = ValidPassport();
+            badPolicy["policy_version"] = "v 1";
+            AssertCleanRejection(tool, StartArgs(tool, badPolicy), "passport.policy_version", "\"v 1\"");
+
+            var untrimmedName = ValidPassport();
+            untrimmedName["display_name"] = " Leading";
+            AssertCleanRejection(tool, StartArgs(tool, untrimmedName), "passport.display_name", "\" Leading\"");
+
+            var controlName = ValidPassport();
+            controlName["display_name"] = "Bad\nName";
+            AssertCleanRejection(tool, StartArgs(tool, controlName), "passport.display_name", "control characters");
+
+            var longName = ValidPassport();
+            longName["display_name"] = new string('x', AgentPassportV4.MaximumDisplayNameLength + 1);
+            AssertCleanRejection(tool, StartArgs(tool, longName), "passport.display_name", "48 characters");
+
+            var numericName = ValidPassport();
+            numericName["display_name"] = 99;
+            AssertCleanRejection(tool, StartArgs(tool, numericName), "passport.display_name", "a number");
+
+            var badAvatar = ValidPassport();
+            badAvatar["avatar_id"] = "unknown-avatar";
+            var avatarText = AssertCleanRejection(
+                tool,
+                StartArgs(tool, badAvatar),
+                "passport.avatar_id",
+                "\"unknown-avatar\"");
+            Assert.Contains("\"classic-signal\"", avatarText, StringComparison.Ordinal);
+
+            var numericAvatar = ValidPassport();
+            numericAvatar["avatar_id"] = 7;
+            AssertCleanRejection(tool, StartArgs(tool, numericAvatar), "passport.avatar_id", "a number");
+
+            var badAccent = ValidPassport();
+            badAccent["accent_id"] = "unknown-accent";
+            var accentText = AssertCleanRejection(
+                tool,
+                StartArgs(tool, badAccent),
+                "passport.accent_id",
+                "\"unknown-accent\"");
+            Assert.Contains("\"signal-cyan\"", accentText, StringComparison.Ordinal);
+
+            var badStation = ValidPassport();
+            badStation["station_id"] = "unknown_station";
+            var stationText = AssertCleanRejection(
+                tool,
+                StartArgs(tool, badStation),
+                "passport.station_id",
+                "\"unknown_station\"");
+            Assert.Contains("\"global_coil\"", stationText, StringComparison.Ordinal);
+
+            var badObs = ValidPassport();
+            badObs["observation_profile"] = "symbolic-step-v3";
+            AssertCleanRejection(
+                tool,
+                StartArgs(tool, badObs),
+                "passport.observation_profile",
+                "\"symbolic-step-v3\"");
+
+            var nullObs = ValidPassport();
+            nullObs["observation_profile"] = null;
+            AssertCleanRejection(
+                tool,
+                StartArgs(tool, nullObs),
+                "passport.observation_profile",
+                "null");
+
+            var badActionProfile = ValidPassport();
+            badActionProfile["action_profile"] = "three-dir-v1";
+            AssertCleanRejection(
+                tool,
+                StartArgs(tool, badActionProfile),
+                "passport.action_profile",
+                "\"three-dir-v1\"");
+
+            var nullActionProfile = ValidPassport();
+            nullActionProfile["action_profile"] = null;
+            AssertCleanRejection(
+                tool,
+                StartArgs(tool, nullActionProfile),
+                "passport.action_profile",
+                "null");
+
+            var mismatchExplicit = ValidPassport(AgentPassportV4.FourDirectionActionProfile);
+            AssertCleanRejection(
+                tool,
+                StartArgs(tool, mismatchExplicit, AgentPassportV4.FourDirectionBurstActionProfile),
+                "passport.action_profile",
+                AgentPassportV4.FourDirectionBurstActionProfile);
+
+            var mismatchOmitted = ValidPassport();
+            mismatchOmitted.Remove("action_profile");
+            AssertCleanRejection(
+                tool,
+                StartArgs(tool, mismatchOmitted, AgentPassportV4.FourDirectionBurstActionProfile),
+                "passport.action_profile",
+                "omitted");
+        }
+
+        // Capacity filter preflight helper branches.
+        Assert.Throws<ArgumentNullException>(() => AgentToolArgumentFilter.TryValidateCapacity(null!, null));
+        Assert.Null(AgentToolArgumentFilter.TryValidateCapacity(
+            new CallToolRequestParams { Name = "observe_match" },
+            () => "unused"));
+        Assert.Null(AgentToolArgumentFilter.TryValidateCapacity(
+            new CallToolRequestParams { Name = "start_match" },
+            null));
+        Assert.Null(AgentToolArgumentFilter.TryValidateCapacity(
+            new CallToolRequestParams { Name = "start_match" },
+            () => null));
+        var capResult = Assert.IsType<CallToolResult>(
+            AgentToolArgumentFilter.TryValidateCapacity(
+                new CallToolRequestParams { Name = "start_lesson" },
+                () => "The host reached its live-match capacity. No match was started."));
+        Assert.True(capResult.IsError);
+        Assert.Equal(
+            "The host reached its live-match capacity. No match was started.",
+            Assert.Single(capResult.Content.OfType<TextContentBlock>()).Text);
+
+        using var temporary = new AgentHostTemporaryDirectory();
+        var next = 0;
+        using var registry = new AgentSessionRegistry(
+            new ReplayStore(temporary.Path),
+            () => $"match_cap_{next++}",
+            () => 1UL);
+        Assert.Null(registry.TryDescribeLiveCapacity());
+        var handles = Enumerable.Range(0, AgentSessionRegistry.MaximumRetainedMatches)
+            .Select(_ => registry.StartMatch(RunModeCatalog.ClassicId, AgentSeedVisibility.Open, null, null).MatchHandle)
+            .ToArray();
+        var liveCapacityMessage = Assert.IsType<string>(registry.TryDescribeLiveCapacity());
+        AssertLiveCapacityMessage(liveCapacityMessage);
+        _ = registry.Finish(handles[0]);
+        Assert.Null(registry.TryDescribeLiveCapacity());
+        registry.Dispose();
+        Assert.Null(registry.TryDescribeLiveCapacity());
+    }
+
+    [Fact]
+    public async Task Stdio_host_passport_rejections_and_live_capacity_return_clean_recoverable_errors()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var temporary = new AgentHostTemporaryDirectory();
+        var transport = new StdioClientTransport(new StdioClientTransportOptions
+        {
+            Name = "Vibe Snake Passport & Capacity Voice Test",
+            Command = "dotnet",
+            Arguments = [ResolveHostAssemblyForChildProcess()],
+            EnvironmentVariables = new Dictionary<string, string?>
+            {
+                [AgentHostDataPaths.UserDataRootEnvironmentVariable] = temporary.Path,
+            },
+            ShutdownTimeout = TimeSpan.FromSeconds(5),
+        });
+
+        await using var client = await McpClient.CreateAsync(
+            transport,
+            new McpClientOptions
+            {
+                ProtocolVersion = Program.McpProtocolVersion,
+                InitializationTimeout = TimeSpan.FromSeconds(15),
+                DiscoverProbeTimeout = TimeSpan.FromSeconds(15),
+                ClientInfo = new Implementation
+                {
+                    Name = "vibesnake-passport-capacity-test",
+                    Version = "1.0.0",
+                },
+            },
+            cancellationToken: timeout.Token);
+
+        static Dictionary<string, object?> BasePassport() => new(StringComparer.Ordinal)
+        {
+            ["schema"] = AgentPassportV4.Contract,
+            ["agent_id"] = "voice-agent",
+            ["policy_version"] = "v1",
+            ["display_name"] = "Voice Agent",
+            ["avatar_id"] = "redline",
+            ["accent_id"] = "coil-gold",
+            ["station_id"] = "global_coil",
+            ["observation_profile"] = AgentPassportV4.SymbolicStepObservationProfile,
+            ["action_profile"] = AgentPassportV4.FourDirectionActionProfile,
+        };
+
+        var cases = new (string Field, string ExpectedSnippet, Action<Dictionary<string, object?>> Mutate, string? ActionProfile)[]
+        {
+            ("passport.schema", "\"vibesnake-agent-passport-v3\"", p => p["schema"] = "vibesnake-agent-passport-v3", null),
+            ("passport.agent_id", "missing", p => p.Remove("agent_id"), null),
+            ("passport.policy_version", "\"bad version\"", p => p["policy_version"] = "bad version", null),
+            ("passport.display_name", "\"  spaced  \"", p => p["display_name"] = "  spaced  ", null),
+            ("passport.avatar_id", "\"ghost-snake\"", p => p["avatar_id"] = "ghost-snake", null),
+            ("passport.accent_id", "\"neon-pink\"", p => p["accent_id"] = "neon-pink", null),
+            ("passport.station_id", "\"pirate_fm\"", p => p["station_id"] = "pirate_fm", null),
+            ("passport.observation_profile", "\"symbolic-step-v3\"", p => p["observation_profile"] = "symbolic-step-v3", null),
+            ("passport.action_profile", "\"four-direction-burst-v1\"", _ => { }, AgentPassportV4.FourDirectionBurstActionProfile),
+        };
+
+        foreach (var tool in new[] { "start_match", "start_lesson" })
+        {
+            var expectedEnd = tool == "start_lesson"
+                ? "No lesson was started."
+                : "No match was started.";
+            foreach (var (field, snippet, mutate, actionProfile) in cases)
+            {
+                var passport = BasePassport();
+                mutate(passport);
+                var arguments = tool == "start_match"
+                    ? new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["modeId"] = "classic",
+                        ["seedVisibility"] = "open",
+                        ["passport"] = passport,
+                    }
+                    : new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["lessonId"] = AgentSignalSchoolCatalog.FirstTurnId,
+                        ["passport"] = passport,
+                    };
+                if (actionProfile is not null)
+                {
+                    arguments["actionProfile"] = actionProfile;
+                }
+
+                var rejected = await client.CallToolAsync(
+                    tool,
+                    arguments,
+                    cancellationToken: timeout.Token);
+                Assert.True(rejected.IsError == true);
+                var text = Assert.Single(rejected.Content.OfType<TextContentBlock>()).Text;
+                Assert.Contains(field, text, StringComparison.Ordinal);
+                Assert.Contains(snippet, text, StringComparison.Ordinal);
+                Assert.Contains("vibesnake://agent/identity", text, StringComparison.Ordinal);
+                Assert.EndsWith(expectedEnd, text, StringComparison.Ordinal);
+                Assert.DoesNotContain("An error occurred invoking", text, StringComparison.Ordinal);
+                Assert.DoesNotContain("(Parameter ", text, StringComparison.Ordinal);
+            }
+        }
+
+        // Fill all 8 live-match slots (proving none of the rejected passport calls consumed a slot).
+        var liveHandles = new List<string>(AgentSessionRegistry.MaximumRetainedMatches);
+        for (var index = 0; index < AgentSessionRegistry.MaximumRetainedMatches; index++)
+        {
+            var started = await client.CallToolAsync(
+                "start_match",
+                new Dictionary<string, object?>
+                {
+                    ["modeId"] = "classic",
+                    ["seedVisibility"] = "open",
+                    ["gameplaySeed"] = (index + 1).ToString(CultureInfo.InvariantCulture),
+                },
+                cancellationToken: timeout.Token);
+            Assert.False(started.IsError == true);
+            liveHandles.Add(
+                Assert.IsType<JsonElement>(started.StructuredContent)
+                    .GetProperty("match_handle")
+                    .GetString()!);
+        }
+
+        var capacityMatch = await client.CallToolAsync(
+            "start_match",
+            new Dictionary<string, object?>
+            {
+                ["modeId"] = "classic",
+                ["seedVisibility"] = "open",
+            },
+            cancellationToken: timeout.Token);
+        Assert.True(capacityMatch.IsError == true);
+        var capacityMatchText = Assert.Single(capacityMatch.Content.OfType<TextContentBlock>()).Text;
+        AssertLiveCapacityMessage(capacityMatchText);
+        Assert.DoesNotContain("An error occurred invoking", capacityMatchText, StringComparison.Ordinal);
+        Assert.DoesNotContain("(Parameter ", capacityMatchText, StringComparison.Ordinal);
+
+        var capacityLesson = await client.CallToolAsync(
+            "start_lesson",
+            new Dictionary<string, object?>
+            {
+                ["lessonId"] = AgentSignalSchoolCatalog.FirstTurnId,
+            },
+            cancellationToken: timeout.Token);
+        Assert.True(capacityLesson.IsError == true);
+        var capacityLessonText = Assert.Single(capacityLesson.Content.OfType<TextContentBlock>()).Text;
+        AssertLiveCapacityMessage(capacityLessonText);
+        Assert.DoesNotContain("An error occurred invoking", capacityLessonText, StringComparison.Ordinal);
+        Assert.DoesNotContain("(Parameter ", capacityLessonText, StringComparison.Ordinal);
+
+        var finished = await client.CallToolAsync(
+            "finish_match",
+            new Dictionary<string, object?> { ["matchHandle"] = liveHandles[0] },
+            cancellationToken: timeout.Token);
+        Assert.False(finished.IsError == true);
+
+        var recovered = await client.CallToolAsync(
+            "start_match",
+            new Dictionary<string, object?>
+            {
+                ["modeId"] = "classic",
+                ["seedVisibility"] = "open",
+            },
+            cancellationToken: timeout.Token);
+        Assert.False(recovered.IsError == true);
+    }
+
+    private static SnakeRun CreateRunWithActivePower(
+        RunConfig config,
+        PowerKind kind,
+        IReadOnlyList<GridPoint> body,
+        Direction direction,
+        int hungerTicksRemaining) =>
+        SnakeRun.CreateForTesting(
+            config,
+            body,
+            direction,
+            food: new GridPoint(20, 20),
+            hungerTicksRemaining: hungerTicksRemaining,
+            shieldTicksRemaining: kind == PowerKind.Shield ? 5 : 0,
+            phaseShiftTicksRemaining: kind == PowerKind.PhaseShift ? 5 : 0,
+            lastStandHeld: kind == PowerKind.LastStand,
+            slowMoTicksRemaining: kind == PowerKind.SlowMo ? 5 : 0,
+            boostTicksRemaining: kind == PowerKind.Boost ? 5 : 0,
+            magnetTicksRemaining: kind == PowerKind.Magnet ? 5 : 0,
+            gluttonyTicksRemaining: kind == PowerKind.Gluttony ? 5 : 0,
+            baitPosition: kind == PowerKind.Bait ? new GridPoint(10, 10) : null,
+            detachedObstacles: kind == PowerKind.SegmentDetach ? [new GridPoint(15, 15)] : null,
+            detachedObstacleTicksRemaining: kind == PowerKind.SegmentDetach ? 5 : 0);
 
     [Fact]
     public async Task Named_pipe_viewer_is_one_time_read_only_and_receives_latest_frames()

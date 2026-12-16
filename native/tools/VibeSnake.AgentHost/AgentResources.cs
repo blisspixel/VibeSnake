@@ -54,6 +54,99 @@ public sealed class AgentResources
         new("death-read", AgentPassportV4.FourDirectionActionProfile, 139, 21_810, 520_505, 542_315),
         new("death-read", AgentPassportV4.FourDirectionBurstActionProfile, 89, 16_033, 348_798, 364_831),
     ];
+    private static readonly PowerCatalogEntry[] PowerCatalogEntries =
+    [
+        new(
+            "shield",
+            "Shield",
+            "protection",
+            "timed",
+            ActivatesOnCollect: true,
+            CanPreventCollision: true,
+            EmitsCollisionPreventedEvent: true,
+            CanPreventStarvation: false,
+            "Timed protection that absorbs one fatal self or detached-obstacle collision and emits collision_prevented and power_consumed. Does not prevent starvation."),
+        new(
+            "phase_shift",
+            "Phase Shift",
+            "protection",
+            "timed",
+            ActivatesOnCollect: true,
+            CanPreventCollision: true,
+            EmitsCollisionPreventedEvent: false,
+            CanPreventStarvation: false,
+            "Timed protection that allows passing through occupied body cells and detached obstacles without dying. Does not emit collision_prevented and does not prevent starvation."),
+        new(
+            "last_stand",
+            "Last Stand",
+            "protection",
+            "held",
+            ActivatesOnCollect: true,
+            CanPreventCollision: true,
+            EmitsCollisionPreventedEvent: true,
+            CanPreventStarvation: true,
+            "Held protection that triggers automatically on fatal collision or starvation, emits power_consumed and collision_prevented, shrinks the body to half length rounded up, resets hunger, and grants timed recovery immunity."),
+        new(
+            "slow_mo",
+            "Slow-Mo",
+            "tempo",
+            "timed",
+            ActivatesOnCollect: true,
+            CanPreventCollision: false,
+            EmitsCollisionPreventedEvent: false,
+            CanPreventStarvation: false,
+            "Timed presentation cadence modifier that doubles the wall-clock step interval; does not prevent collisions."),
+        new(
+            "boost",
+            "Boost",
+            "tempo",
+            "timed",
+            ActivatesOnCollect: true,
+            CanPreventCollision: false,
+            EmitsCollisionPreventedEvent: false,
+            CanPreventStarvation: false,
+            "Timed presentation cadence modifier that halves the wall-clock step interval; does not prevent collisions."),
+        new(
+            "magnet",
+            "Magnet",
+            "harvest",
+            "timed",
+            ActivatesOnCollect: true,
+            CanPreventCollision: false,
+            EmitsCollisionPreventedEvent: false,
+            CanPreventStarvation: false,
+            "Timed harvest effect that pulls food one cell per axis toward the head each rules step; does not prevent collisions."),
+        new(
+            "bait",
+            "Bait",
+            "harvest",
+            "held",
+            ActivatesOnCollect: true,
+            CanPreventCollision: false,
+            EmitsCollisionPreventedEvent: false,
+            CanPreventStarvation: false,
+            "Held harvest effect that weights the next food respawn toward the collection cell; does not prevent collisions."),
+        new(
+            "gluttony",
+            "Gluttony",
+            "harvest",
+            "timed",
+            ActivatesOnCollect: true,
+            CanPreventCollision: false,
+            EmitsCollisionPreventedEvent: false,
+            CanPreventStarvation: false,
+            "Timed harvest effect where eating food scores and resets hunger without growing the body; does not prevent collisions."),
+        new(
+            "segment_detach",
+            "Segment Detach",
+            "geometry",
+            "immediate_with_timed_hazard",
+            ActivatesOnCollect: true,
+            CanPreventCollision: false,
+            EmitsCollisionPreventedEvent: false,
+            CanPreventStarvation: false,
+            "Immediate geometry effect that removes up to five oldest tail cells into temporary collision obstacles; does not prevent collisions."),
+    ];
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -69,7 +162,7 @@ public sealed class AgentResources
     public static string GetRules() => JsonSerializer.Serialize(
         new
         {
-            contract = "vibesnake-agent-rules-resource-v21",
+            contract = "vibesnake-agent-rules-resource-v22",
             ruleset_id = RulesetIdentity.CurrentId,
             rules_version = RulesetIdentity.CurrentVersion,
             observation_schema = AgentObservationV5.Contract,
@@ -131,7 +224,9 @@ public sealed class AgentResources
                 requirement_satisfied = "A lesson requirement's satisfied flag reports that its closed evidence exists. It is a factual observation, not a grade, score, or claim about mastery.",
                 recommended_next_tool = "recommended_next_tool is factual guidance derived from live progress. The caller keeps explicit control and may keep playing instead.",
             },
-            argument_binding = "Tool arguments use the exact discovered camelCase names, JSON types, and closed values. Missing, unexpected, wrong-typed, and out-of-contract argument values are named before the tool runs, list the required and optional fields, and change no match state. An out-of-contract value names the accepted vocabulary or range, the resource that publishes it, and the value that was received. An unknown lesson, mode, style, rival, action profile, action, or intent, a malformed handle, key, or seed, a handle this host process does not retain, a caller-selected seed on a blind match, and a step count outside its published range are recoverable argument rejections rather than application errors. The unknown-handle rejection says to start a new match, because handles die when the host process exits. The blind-seed rejection says to omit gameplaySeed or set seedVisibility to open. A style the selected mode does not support, a passport the catalog or profile rejects, and a host at live-match capacity still need match state and remain separate errors. The capacity error names the live count, the retained limit, and the whole seconds until the oldest idle lease can be reclaimed, and it says to finish a match this client still holds. Handles are recoverable only by the client that holds them, and this host cannot list a handle the client has lost. A tool that accepts one of two alternative sources says so when neither or both arrive. gameplaySeed is a quoted decimal string, never a JSON number. A rejected request carries no observation because it never entered match code; observe_match separately proves the unchanged tick and state hash.",
+            argument_binding = "Tool arguments use the exact discovered camelCase names, JSON types, and closed values. Missing, unexpected, wrong-typed, and out-of-contract argument values are named before the tool runs, list the required and optional fields, and change no match state. An out-of-contract value names the accepted vocabulary or range, the resource that publishes it, and the value that was received. An unknown lesson, mode, style, rival, action profile, action, or intent, a malformed handle, key, or seed, a handle this host process does not retain, a caller-selected seed on a blind match, and a step count outside its published range are recoverable argument rejections rather than application errors. The unknown-handle rejection says to start a new match, because handles die when the host process exits. The blind-seed rejection says to omit gameplaySeed or set seedVisibility to open. A style the selected mode does not support, a passport the catalog or profile rejects, and a host at live-match capacity remain separate errors returned cleanly without an SDK invocation prefix or parameter suffix. A rejected passport names the exact field, received or missing value, and accepted IDs from vibesnake://agent/identity, and states that no match or lesson was started. The capacity error names the live count, the retained limit, and the whole seconds until the oldest idle lease can be reclaimed, and it says to finish a match this client still holds. Handles are recoverable only by the client that holds them, and this host cannot list a handle the client has lost. A tool that accepts one of two alternative sources says so when neither or both arrive. gameplaySeed is a quoted decimal string, never a JSON number. A rejected request carries no observation because it never entered match code; observe_match separately proves the unchanged tick and state hash.",
+            hunger_clock = "In classic mode, starvation is disabled (starvation_enabled is false in vibesnake://agent/modes), so hunger_ticks_remaining, hunger_maximum_ticks, and hunger_warning_ticks remain constant across steps. In vibe mode, starvation is enabled and hunger_ticks_remaining counts down on non-eating steps toward starvation.",
+            power_catalog = PowerCatalogEntries,
             stale_action_guard = StaleActionGuards,
             seed_divisions = SeedDivisions,
             maximum_steps = AgentMatchOptions.MaximumAllowedSteps,
@@ -320,7 +415,7 @@ public sealed class AgentResources
     public static string GetModes() => JsonSerializer.Serialize(
         new
         {
-            contract = "vibesnake-agent-modes-resource-v1",
+            contract = "vibesnake-agent-modes-resource-v2",
             modes = RunModeCatalog.All.Select(mode => new
             {
                 id = mode.Id,
@@ -329,6 +424,7 @@ public sealed class AgentResources
                 description = mode.Description,
                 board_width = mode.BoardWidth,
                 board_height = mode.BoardHeight,
+                starvation_enabled = mode.Includes(RunModeFeatures.Starvation),
                 adaptive_state = mode.AdaptiveState.ToString(),
                 adaptive_policy_id = mode.AdaptivePolicyId,
             }),
@@ -473,4 +569,15 @@ public sealed class AgentResources
         int RequestUtf8Bytes,
         int ResponseUtf8Bytes,
         int TotalUtf8Bytes);
+
+    private sealed record PowerCatalogEntry(
+        string Id,
+        string DisplayName,
+        string Family,
+        string StateKind,
+        bool ActivatesOnCollect,
+        bool CanPreventCollision,
+        bool EmitsCollisionPreventedEvent,
+        bool CanPreventStarvation,
+        string Effect);
 }

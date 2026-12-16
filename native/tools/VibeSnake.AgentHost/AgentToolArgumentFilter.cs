@@ -13,9 +13,27 @@ internal static class AgentToolArgumentFilter
 
     private const string RulesResource = "vibesnake://agent/rules";
     private const string ModesResource = "vibesnake://agent/modes";
+    private const string IdentityResource = "vibesnake://agent/identity";
     private const string StylesResource = "vibesnake://agent/styles";
     private const string RivalsResource = "vibesnake://agent/rivals";
     private const string SignalSchoolResource = "vibesnake://agent/signal-school";
+    private const int MaximumPassportTokenLength = 64;
+
+    private static readonly string[] AllowedPassportFields =
+    [
+        "schema",
+        "agent_id",
+        "policy_version",
+        "display_name",
+        "avatar_id",
+        "accent_id",
+        "station_id",
+        "observation_profile",
+        "action_profile",
+    ];
+
+    private static readonly HashSet<string> AllowedPassportFieldSet =
+        new(AllowedPassportFields, StringComparer.Ordinal);
 
     // The closed vocabularies are read from the same catalogs the tools use, so
     // a new lesson, style, or rival cannot drift out of this rejection path.
@@ -43,6 +61,15 @@ internal static class AgentToolArgumentFilter
 
     private static IReadOnlyList<string> LessonIds { get; } =
         [.. AgentSignalSchoolCatalog.All.Select(lesson => lesson.Id).Order(StringComparer.Ordinal)];
+
+    private static IReadOnlyList<string> AvatarIds { get; } =
+        [.. CosmeticSetCatalog.Sets.Select(avatar => avatar.Id).Order(StringComparer.Ordinal)];
+
+    private static IReadOnlyList<string> AccentIds { get; } =
+        [.. AgentAccentCatalog.All.Select(accent => accent.Id).Order(StringComparer.Ordinal)];
+
+    private static IReadOnlyList<string> StationIds { get; } =
+        [.. StationIdentityCatalog.All.Select(station => station.Id).Order(StringComparer.Ordinal)];
 
     private static IReadOnlyList<string> WireNames<TEnum>()
         where TEnum : struct, Enum =>
@@ -133,7 +160,8 @@ internal static class AgentToolArgumentFilter
         };
 
     public static McpRequestFilter<CallToolRequestParams, CallToolResult> Create(
-        Func<string, bool> retainedHandle)
+        Func<string, bool> retainedHandle,
+        Func<string?>? describeLiveCapacity = null)
     {
         ArgumentNullException.ThrowIfNull(retainedHandle);
         return next => async (context, cancellationToken) =>
@@ -149,9 +177,277 @@ internal static class AgentToolArgumentFilter
                 return styleModeError;
             }
 
+            if (TryValidatePassport(context.Params) is { } passportError)
+            {
+                return passportError;
+            }
+
+            if (TryValidateCapacity(context.Params, describeLiveCapacity) is { } capacityError)
+            {
+                return capacityError;
+            }
+
             return await next(context, cancellationToken).ConfigureAwait(false);
         };
     }
+
+    internal static CallToolResult? TryValidatePassport(CallToolRequestParams request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Name is not ("start_match" or "start_lesson")
+            || request.Arguments is null
+            || !request.Arguments.TryGetValue("passport", out var passport)
+            || passport.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var noStart = request.Name == "start_lesson"
+            ? "No lesson was started."
+            : "No match was started.";
+
+        var unexpected = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var property in passport.EnumerateObject())
+        {
+            if (!AllowedPassportFieldSet.Contains(property.Name))
+            {
+                unexpected.Add(property.Name);
+            }
+        }
+
+        if (unexpected.Count > 0)
+        {
+            return ErrorResult(
+                $"Invalid passport field(s): unexpected field(s) {FormatNames(unexpected)}; "
+                + $"allowed passport fields are {FormatNames(AllowedPassportFields)} "
+                + $"({IdentityResource}). {noStart}");
+        }
+
+        if (ValidateRequiredPassportExact(
+            passport,
+            "schema",
+            AgentPassportV4.Contract,
+            noStart) is { } schemaError)
+        {
+            return schemaError;
+        }
+
+        if (ValidateRequiredPassportToken(passport, "agent_id", noStart) is { } agentIdError)
+        {
+            return agentIdError;
+        }
+
+        if (ValidateRequiredPassportToken(
+            passport,
+            "policy_version",
+            noStart) is { } policyVersionError)
+        {
+            return policyVersionError;
+        }
+
+        if (ValidateRequiredPassportDisplayName(passport, noStart) is { } displayNameError)
+        {
+            return displayNameError;
+        }
+
+        if (ValidateRequiredPassportCatalogId(
+            passport,
+            "avatar_id",
+            AvatarIds,
+            noStart) is { } avatarError)
+        {
+            return avatarError;
+        }
+
+        if (ValidateRequiredPassportCatalogId(
+            passport,
+            "accent_id",
+            AccentIds,
+            noStart) is { } accentError)
+        {
+            return accentError;
+        }
+
+        if (ValidateRequiredPassportCatalogId(
+            passport,
+            "station_id",
+            StationIds,
+            noStart) is { } stationError)
+        {
+            return stationError;
+        }
+
+        if (passport.TryGetProperty("observation_profile", out var observationProfile)
+            && (observationProfile.ValueKind != JsonValueKind.String
+                || !string.Equals(
+                    observationProfile.GetString(),
+                    AgentPassportV4.SymbolicStepObservationProfile,
+                    StringComparison.Ordinal)))
+        {
+            return ErrorResult(
+                $"Invalid passport.observation_profile: received {DescribePassportValue(observationProfile)}; "
+                + $"expected \"{AgentPassportV4.SymbolicStepObservationProfile}\" "
+                + $"from {IdentityResource}. {noStart}");
+        }
+
+        var passportActionProfile = AgentPassportV4.FourDirectionActionProfile;
+        var hasExplicitActionProfile = passport.TryGetProperty(
+            "action_profile",
+            out var actionProfileValue);
+        if (hasExplicitActionProfile)
+        {
+            var text = actionProfileValue.ValueKind == JsonValueKind.String
+                ? actionProfileValue.GetString()
+                : null;
+            if (text is null || !AgentPassportV4.IsSupportedActionProfile(text))
+            {
+                return ErrorResult(
+                    $"Invalid passport.action_profile: received {DescribePassportValue(actionProfileValue)}; "
+                    + $"accepted values are {FormatNames(ActionProfiles)} "
+                    + $"({IdentityResource}, {RulesResource}). {noStart}");
+            }
+
+            passportActionProfile = text;
+        }
+
+        var selectedActionProfile =
+            request.Arguments.TryGetValue("actionProfile", out var selectedProfileElement)
+            && selectedProfileElement.ValueKind == JsonValueKind.String
+                ? selectedProfileElement.GetString()!
+                : AgentPassportV4.FourDirectionActionProfile;
+        if (!string.Equals(passportActionProfile, selectedActionProfile, StringComparison.Ordinal))
+        {
+            var receivedClause = hasExplicitActionProfile
+                ? $"received \"{passportActionProfile}\""
+                : $"field was omitted (defaults to \"{AgentPassportV4.FourDirectionActionProfile}\")";
+            return ErrorResult(
+                $"Invalid passport.action_profile: {receivedClause}, which does not match "
+                + $"selected actionProfile \"{selectedActionProfile}\" "
+                + $"({IdentityResource}, {RulesResource}). {noStart}");
+        }
+
+        return null;
+    }
+
+    internal static CallToolResult? TryValidateCapacity(
+        CallToolRequestParams request,
+        Func<string?>? describeLiveCapacity)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Name is not ("start_match" or "start_lesson")
+            || describeLiveCapacity is null)
+        {
+            return null;
+        }
+
+        var message = describeLiveCapacity();
+        return message is null ? null : ErrorResult(message);
+    }
+
+    private static CallToolResult? ValidateRequiredPassportExact(
+        JsonElement passport,
+        string fieldName,
+        string expected,
+        string noStart)
+    {
+        if (!passport.TryGetProperty(fieldName, out var value))
+        {
+            return ErrorResult(
+                $"Invalid passport.{fieldName}: field is missing; "
+                + $"expected \"{expected}\" from {IdentityResource}. {noStart}");
+        }
+
+        return value.ValueKind == JsonValueKind.String
+            && string.Equals(value.GetString(), expected, StringComparison.Ordinal)
+                ? null
+                : ErrorResult(
+                    $"Invalid passport.{fieldName}: received {DescribePassportValue(value)}; "
+                    + $"expected \"{expected}\" from {IdentityResource}. {noStart}");
+    }
+
+    private static CallToolResult? ValidateRequiredPassportToken(
+        JsonElement passport,
+        string fieldName,
+        string noStart)
+    {
+        const string expectation =
+            "1 to 64 ASCII letters, digits, \".\", \"-\", or \"_\"";
+        if (!passport.TryGetProperty(fieldName, out var value))
+        {
+            return ErrorResult(
+                $"Invalid passport.{fieldName}: field is missing; "
+                + $"expected {expectation} ({IdentityResource}). {noStart}");
+        }
+
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var valid = text is { Length: > 0 and <= MaximumPassportTokenLength }
+            && text.All(character =>
+                char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
+        return valid
+            ? null
+            : ErrorResult(
+                $"Invalid passport.{fieldName}: received {DescribePassportValue(value)}; "
+                + $"expected {expectation} ({IdentityResource}). {noStart}");
+    }
+
+    private static CallToolResult? ValidateRequiredPassportDisplayName(
+        JsonElement passport,
+        string noStart)
+    {
+        var expectation =
+            $"a trimmed non-empty string of at most "
+            + $"{AgentPassportV4.MaximumDisplayNameLength.ToString(CultureInfo.InvariantCulture)} "
+            + "characters with no control characters";
+        if (!passport.TryGetProperty("display_name", out var value))
+        {
+            return ErrorResult(
+                $"Invalid passport.display_name: field is missing; "
+                + $"expected {expectation} ({IdentityResource}). {noStart}");
+        }
+
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var valid = text is { Length: > 0 and <= AgentPassportV4.MaximumDisplayNameLength }
+            && string.Equals(text, text.Trim(), StringComparison.Ordinal)
+            && !text.Any(char.IsControl);
+        return valid
+            ? null
+            : ErrorResult(
+                $"Invalid passport.display_name: received {DescribePassportValue(value)}; "
+                + $"expected {expectation} ({IdentityResource}). {noStart}");
+    }
+
+    private static CallToolResult? ValidateRequiredPassportCatalogId(
+        JsonElement passport,
+        string fieldName,
+        IReadOnlyList<string> acceptedIds,
+        string noStart)
+    {
+        if (!passport.TryGetProperty(fieldName, out var value))
+        {
+            return ErrorResult(
+                $"Invalid passport.{fieldName}: field is missing; "
+                + $"accepted IDs from {IdentityResource} are {FormatNames(acceptedIds)}. {noStart}");
+        }
+
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        return text is not null && acceptedIds.Contains(text, StringComparer.Ordinal)
+            ? null
+            : ErrorResult(
+                $"Invalid passport.{fieldName}: received {DescribePassportValue(value)}; "
+                + $"accepted IDs from {IdentityResource} are {FormatNames(acceptedIds)}. {noStart}");
+    }
+
+    private static string DescribePassportValue(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String
+            ? DescribeContent(value)
+            : DescribeValue(value);
+
+    private static CallToolResult ErrorResult(string message) =>
+        new()
+        {
+            IsError = true,
+            Content = [new TextContentBlock { Text = message }],
+        };
 
     internal static CallToolResult? TryValidateStyleMode(CallToolRequestParams request)
     {

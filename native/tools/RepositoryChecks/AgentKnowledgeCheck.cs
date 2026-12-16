@@ -21,6 +21,9 @@ public static class AgentKnowledgeCheck
     private const string ProgramPath = "native/tools/VibeSnake.AgentHost/Program.cs";
     private const string HostProjectPath =
         "native/tools/VibeSnake.AgentHost/VibeSnake.AgentHost.csproj";
+    private const string NativeReadmePath = "native/README.md";
+    private const string RoadmapPath = "ROADMAP.md";
+    private const int MaximumDocumentBytes = 1_000_000;
     private const int ExpectedStyleCount = 5;
     private const int ExpectedLessonCount = 8;
 
@@ -116,6 +119,7 @@ public static class AgentKnowledgeCheck
             }
 
             failures.AddRange(UnexpectedOutputFailures(repositoryRoot));
+            failures.AddRange(DocumentationVersionFailures(repositoryRoot));
             var staleAfter = ReadBaseline(repositoryRoot).StaleAfter;
             if (asOf >= staleAfter)
             {
@@ -534,6 +538,123 @@ public static class AgentKnowledgeCheck
         string label) =>
         StrictUtf8.GetString(
             FixedCanonicalFixtureFile.Read(repositoryRoot, relativePath, label));
+
+    private static List<string> DocumentationVersionFailures(string repositoryRoot)
+    {
+        var failures = new List<string>();
+        var program = ReadText(repositoryRoot, ProgramPath, "Agent Host program");
+        var resources = ReadText(repositoryRoot, ResourcesPath, "MCP resources");
+        var plugin = ReadPlugin(repositoryRoot);
+        var hostVersion = MatchSingle(program, "HostVersion = \"([^\"]+)\"", "host version");
+        var rulesVersion = MatchSingle(
+            resources,
+            "contract = \"vibesnake-agent-rules-resource-(v[0-9]+)\"",
+            "rules resource version");
+        var modesVersion = MatchSingle(
+            resources,
+            "contract = \"vibesnake-agent-modes-resource-(v[0-9]+)\"",
+            "modes resource version");
+        var styleCatalogVersion = MatchSingle(
+            resources,
+            "contract = \"vibesnake-agent-style-catalog-(v[0-9]+)\"",
+            "style catalog version");
+
+        var nativeReadme = ReadText(repositoryRoot, NativeReadmePath, "native README");
+        RequireSubstring(
+            nativeReadme,
+            $"Agent Host version {hostVersion}",
+            $"{NativeReadmePath} does not publish current Agent Host version {hostVersion}",
+            failures);
+        RequireSubstring(
+            nativeReadme,
+            $"Agent Plugin version {plugin.Version}",
+            $"{NativeReadmePath} does not publish current Agent Plugin version {plugin.Version}",
+            failures);
+        RequireSubstring(
+            nativeReadme,
+            $"Rules resource {rulesVersion}",
+            $"{NativeReadmePath} does not publish current Rules resource {rulesVersion}",
+            failures);
+        RequireSubstring(
+            nativeReadme,
+            $"modes resource {modesVersion}",
+            $"{NativeReadmePath} does not publish current modes resource {modesVersion}",
+            failures);
+        RequireSubstring(
+            nativeReadme,
+            $"style catalog resource {styleCatalogVersion}",
+            $"{NativeReadmePath} does not publish current style catalog resource {styleCatalogVersion}",
+            failures);
+
+        var roadmap = ReadRootDocumentText(repositoryRoot, RoadmapPath, "roadmap");
+        var aa01Rows = roadmap
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n')
+            .Where(line => line.StartsWith("| AA-01 |", StringComparison.Ordinal))
+            .ToArray();
+        if (aa01Rows.Length != 1)
+        {
+            failures.Add(
+                $"{RoadmapPath} must contain exactly one AA-01 row; found {aa01Rows.Length}");
+            return failures;
+        }
+
+        var aa01Row = aa01Rows[0];
+        RequireSubstring(
+            aa01Row,
+            $"at version {hostVersion}",
+            $"{RoadmapPath} AA-01 row does not publish current Agent Host version {hostVersion}",
+            failures);
+        RequireSubstring(
+            aa01Row,
+            $"rules resource {rulesVersion}",
+            $"{RoadmapPath} AA-01 row does not publish current rules resource {rulesVersion}",
+            failures);
+        RequireSubstring(
+            aa01Row,
+            $"modes resource {modesVersion}",
+            $"{RoadmapPath} AA-01 row does not publish current modes resource {modesVersion}",
+            failures);
+        RequireSubstring(
+            aa01Row,
+            $"style catalog {styleCatalogVersion}",
+            $"{RoadmapPath} AA-01 row does not publish current style catalog {styleCatalogVersion}",
+            failures);
+        return failures;
+    }
+
+    private static void RequireSubstring(
+        string text,
+        string expected,
+        string failureMessage,
+        List<string> failures)
+    {
+        if (!text.Contains(expected, StringComparison.Ordinal))
+        {
+            failures.Add(failureMessage);
+        }
+    }
+
+    private static string ReadRootDocumentText(
+        string repositoryRoot,
+        string fileName,
+        string label)
+    {
+        var path = Path.Combine(Path.GetFullPath(repositoryRoot), fileName);
+        if (!File.Exists(path))
+        {
+            throw new InvalidDataException($"required document is missing: {fileName}");
+        }
+
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidDataException($"{label} must not be a link");
+        }
+
+        var bytes = File.ReadAllBytes(path);
+        FixedCanonicalFixtureFile.EnsureBounded(bytes.Length, label, MaximumDocumentBytes);
+        return StrictUtf8.GetString(bytes);
+    }
 
     private static string RenderBulletList(IEnumerable<string> values) =>
         string.Join('\n', values.Select(value => $"* `{value}`"));

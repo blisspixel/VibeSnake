@@ -78,6 +78,7 @@ public sealed class AgentHostPackageTests
             },
             cancellationToken: timeout.Token);
 
+        Assert.NotNull(client.ServerInfo);
         Assert.Equal(Program.HostName, client.ServerInfo.Name);
         Assert.Equal(Program.HostVersion, client.ServerInfo.Version);
 

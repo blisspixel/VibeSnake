@@ -146,7 +146,7 @@ Retirement proceeded in this order (all six steps are now complete):
 5. Remove the Python player, its tests, package metadata, dependency locks, and source-snapshot release path only after steps 2 through 4 pass from a clean checkout.
 6. Run source, artifact, documentation, license, and dependency inventories after removal. The repository is not Python-free until those gates find no Python runtime, package, launcher, or hidden release dependency.
 
-All six retirement exit gates have passed; the repository now runs purely on Godot 4.7.1 plus .NET 10.0.404, with `RepositoryContractTests` guarding against accidental reintroduction of retired Python packaging or CI steps.
+All six retirement exit gates have passed; the repository now runs purely on Godot 4.7.1 plus .NET 10.0.405, with `RepositoryContractTests` guarding against accidental reintroduction of retired Python packaging or CI steps.
 
 ## Feature freeze rule
 
