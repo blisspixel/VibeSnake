@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - PowerShell 7, Git, and the .NET SDK 10.0.405 for native development and source play.
-- Godot 4.7.1 .NET, installed and verified by the root launchers or the bootstrap script.
+- Godot 4.7.1 .NET, installed and verified by the root launchers or the bootstrap script. On Linux, both x64 and ARM64 are supported for source play and development.
 - A desktop environment for visible playtesting.
 - Exact toolchain values live in [native/toolchain.json](../../native/toolchain.json).
 

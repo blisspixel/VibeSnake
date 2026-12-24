@@ -18,7 +18,12 @@ if ($IsWindows) {
 } elseif ($IsMacOS) {
     $platformId = "macos-universal"
 } elseif ($IsLinux) {
-    $platformId = "linux-x64"
+    $osArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+    $platformId = if ($osArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) {
+        "linux-arm64"
+    } else {
+        "linux-x64"
+    }
 } else {
     throw "Godot bootstrap does not support this operating system."
 }
@@ -69,8 +74,9 @@ function Find-GodotExecutable {
             Select-Object -First 1 -ExpandProperty FullName
     }
 
+    $linuxArchitecture = if ($platformId -eq "linux-arm64") { "arm64" } else { "x86_64" }
     return $files |
-        Where-Object { $_.Name -match "^Godot.*mono_linux.*x86_64$" } |
+        Where-Object { $_.Name -match "^Godot.*mono_linux.*$linuxArchitecture$" } |
         Select-Object -First 1 -ExpandProperty FullName
 }
 

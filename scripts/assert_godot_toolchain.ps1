@@ -32,7 +32,12 @@ if ($IsWindows) {
 } elseif ($IsMacOS) {
     $platformId = "macos-universal"
 } elseif ($IsLinux) {
-    $platformId = "linux-x64"
+    $osArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+    $platformId = if ($osArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) {
+        "linux-arm64"
+    } else {
+        "linux-x64"
+    }
 } else {
     throw "Godot toolchain verification does not support this operating system."
 }
@@ -77,7 +82,8 @@ try {
             if ($platformId -eq "macos-universal") {
                 return $_.Name -eq "Godot" -and $_.FullName -match "(?:^|/)Contents/MacOS/Godot$"
             }
-            return $_.Name -match "^Godot.*mono_linux.*x86_64$"
+            $linuxArchitecture = if ($platformId -eq "linux-arm64") { "arm64" } else { "x86_64" }
+            return $_.Name -match "^Godot.*mono_linux.*$linuxArchitecture$"
         }
     )
     if ($executableEntries.Count -ne 1) {

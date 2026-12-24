@@ -61,13 +61,15 @@ param($GodotExecutable, $GodotArchivePath)
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot "fail-verification")) { throw "Injected staged verification failure" }
 Write-Output "GodotVerifiedVersion=fixture"
 '@)
-    $fixtureExecutable = if ($IsWindows) { "Godot_fixture_console.exe" } elseif ($IsMacOS) { "Godot.app/Contents/MacOS/Godot" } else { "Godot_fixture_mono_linux_x86_64" }
+    $linuxArm64 = $IsLinux -and
+        [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64
+    $fixtureExecutable = if ($IsWindows) { "Godot_fixture_console.exe" } elseif ($IsMacOS) { "Godot.app/Contents/MacOS/Godot" } elseif ($linuxArm64) { "Godot_fixture_mono_linux_arm64" } else { "Godot_fixture_mono_linux_x86_64" }
     $fixtureExecutablePath = Join-Path $source $fixtureExecutable
     New-Item -ItemType Directory -Path (Split-Path -Parent $fixtureExecutablePath) -Force | Out-Null
     [IO.File]::WriteAllText($fixtureExecutablePath, "editor fixture")
     $bootstrapArchive = Join-Path $fixtureRoot "bootstrap.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($source, $bootstrapArchive)
-    $platformId = if ($IsWindows) { "windows-x64" } elseif ($IsMacOS) { "macos-universal" } else { "linux-x64" }
+    $platformId = if ($IsWindows) { "windows-x64" } elseif ($IsMacOS) { "macos-universal" } elseif ($linuxArm64) { "linux-arm64" } else { "linux-x64" }
     $pin = @{ godot = @{ version = "1.2.3"; archives = @{ $platformId = @{ file = "bootstrap.zip"; sha512 = (Get-FileHash -LiteralPath $bootstrapArchive -Algorithm SHA512).Hash } } } }
     [IO.File]::WriteAllText((Join-Path $bootstrapRoot "native/toolchain.json"), ($pin | ConvertTo-Json -Depth 6))
     $toolsRoot = Join-Path $bootstrapRoot "tools"
