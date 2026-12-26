@@ -10,6 +10,7 @@ public enum ReplaySaveCode : byte
     CapacityReached = 3,
     IoFailure = 4,
     Busy = 5,
+    MatchNotFinished = 6,
 }
 
 public sealed record ReplaySaveResult(

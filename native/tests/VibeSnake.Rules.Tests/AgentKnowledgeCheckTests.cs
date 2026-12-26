@@ -11,7 +11,7 @@ public sealed class AgentKnowledgeCheckTests
         {
             ["experience.md"] = "596c9b8189d8260e7d8bdd3126ea364f62ff47ae2c698f7543584954ef43cfa1",
             ["index.md"] = "7c728d11b8c9d671659112bd5b696ddfbe6929e3ef6397e6999aaaf1d69dfded",
-            ["protocol.md"] = "39a419bfcc600db94382f17898765d52cb5e5637e3cdad3e046725cd17dd28d6",
+            ["protocol.md"] = "b0f861e0423ef6535ad39323a0b171f60c131ac114e83af7b3052673d64f8e9b",
             ["replays.md"] = "a2737d943f4b282a70b022fa52e118989f6d5cd1e6476ebef0eec391b66dd4cf",
             ["rules.md"] = "475dcc4515b6cb1810077777588d67d5e8fe2e4cdfedb720939518cfb1a89a08",
         };
@@ -154,11 +154,11 @@ public sealed class AgentKnowledgeCheckTests
 
             File.WriteAllText(
                 baselinePath,
-                baseline.Replace("\"host_version\": \"0.18.6\"", "\"host_version\": \"9.9.9\"", StringComparison.Ordinal),
+                baseline.Replace("\"host_version\": \"0.18.7\"", "\"host_version\": \"9.9.9\"", StringComparison.Ordinal),
                 new UTF8Encoding(false));
             AssertFailure(
                 AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
-                "host source version 0.18.6 does not match baseline 9.9.9");
+                "host source version 0.18.7 does not match baseline 9.9.9");
 
             File.WriteAllBytes(baselinePath, [0xff]);
             Assert.False(AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)).Passed);
@@ -317,11 +317,11 @@ public sealed class AgentKnowledgeCheckTests
 
             File.WriteAllText(
                 nativeReadmePath,
-                originalNativeReadme.Replace("Agent Host version 0.18.6", "Agent Host version 0.18.4", StringComparison.Ordinal),
+                originalNativeReadme.Replace("Agent Host version 0.18.7", "Agent Host version 0.18.4", StringComparison.Ordinal),
                 new UTF8Encoding(false));
             AssertFailure(
                 AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
-                "native/README.md does not publish current Agent Host version 0.18.6");
+                "native/README.md does not publish current Agent Host version 0.18.7");
 
             File.WriteAllText(
                 nativeReadmePath,
@@ -361,11 +361,11 @@ public sealed class AgentKnowledgeCheckTests
 
             File.WriteAllText(
                 roadmapPath,
-                originalRoadmap.Replace("at version 0.18.6", "at version 0.18.4", StringComparison.Ordinal),
+                originalRoadmap.Replace("at version 0.18.7", "at version 0.18.4", StringComparison.Ordinal),
                 new UTF8Encoding(false));
             AssertFailure(
                 AgentKnowledgeCheck.Inspect(root, new DateOnly(2026, 9, 1)),
-                "ROADMAP.md AA-01 row does not publish current Agent Host version 0.18.6");
+                "ROADMAP.md AA-01 row does not publish current Agent Host version 0.18.7");
 
             File.WriteAllText(
                 roadmapPath,
@@ -517,7 +517,7 @@ internal static class AgentKnowledgeTestRepository
         File.WriteAllText(
             nativeReadmePath,
             "# Native Foundation\n\n"
-            + "Agent Host version 0.18.6 and Agent Plugin version 0.18.4. "
+            + "Agent Host version 0.18.7 and Agent Plugin version 0.18.4. "
             + "Rules resource v22, modes resource v2, identity resource v3, "
             + "style catalog resource v4, and Signal School resource v4.\n",
             new UTF8Encoding(false));
@@ -529,7 +529,7 @@ internal static class AgentKnowledgeTestRepository
             + "| Order | Work package | Status | Depends on | Exit evidence |\n"
             + "| --- | --- | --- | --- | --- |\n"
             + "| AA-01 | Local agent connection | Implemented preview | AA-00 | "
-            + "MCP 2026-07-28 stdio host foundation at version 0.18.6 with seventeen current "
+            + "MCP 2026-07-28 stdio host foundation at version 0.18.7 with seventeen current "
             + "closed tools and eight resources (rules resource v22, modes resource v2, "
             + "style catalog v4) |\n",
             new UTF8Encoding(false));

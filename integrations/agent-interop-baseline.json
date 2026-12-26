@@ -6,7 +6,7 @@
     "protocol_version": "2026-07-28",
     "sdk_package": "ModelContextProtocol",
     "sdk_version": "2.4.1",
-    "host_version": "0.18.6",
+    "host_version": "0.18.7",
     "transport": "stdio",
     "session_model": "stateless"
   },
@@ -142,6 +142,10 @@
       {
         "version": "0.18.6",
         "sha256": "4c6e93f2cf7b4c142a2b374a17f890776bc79c1d6e8874fbcde75344e5e86c9c"
+      },
+      {
+        "version": "0.18.7",
+        "sha256": "ea725a8bc656c3dc79b2e2891d1e1e35d52a7dbc26d52bf251368894706f8c95"
       }
     ],
     "plugin": [

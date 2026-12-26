@@ -659,9 +659,23 @@ public sealed class AgentSessionRegistry : IDisposable
 
     public AgentReplaySaveV1 SaveVerifiedReplay(string matchHandle)
     {
-        var result = GetSession(matchHandle).GetResult()
-            ?? throw new InvalidOperationException(
-                "The match must be completed or explicitly finished before its replay can be saved.");
+        var result = GetSession(matchHandle).GetResult();
+        if (result is null)
+        {
+            return new AgentReplaySaveV1(
+                AgentReplaySaveV1.Contract,
+                matchHandle,
+                IsSuccess: false,
+                ReplaySaveCode.MatchNotFinished,
+                "Complete or explicitly finish the match before saving its replay. No replay was written.",
+                FileName: null,
+                ReplayVerificationCode: null,
+                RivalCode: null,
+                RivalMessage: null,
+                RivalFileName: null,
+                RivalReplayVerificationCode: null);
+        }
+
         var saved = _replayStore.Save(result.VerifiedReplay);
         var rivalSaved = result.VerifiedRivalReplay is null
             ? null

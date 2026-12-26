@@ -33,6 +33,17 @@ public sealed class AgentHostTests
             "18446744073709551615",
             maximumSteps: 1);
 
+        var tools = new McpAgentTools(registry);
+        var refused = tools.SaveVerifiedReplay(started.MatchHandle);
+        Assert.Equal(AgentReplaySaveV1.Contract, refused.Schema);
+        Assert.Equal(ReplaySaveCode.MatchNotFinished, refused.Code);
+        Assert.False(refused.IsSuccess);
+        Assert.Null(refused.FileName);
+        Assert.Null(refused.ReplayVerificationCode);
+        Assert.Null(refused.RivalCode);
+        Assert.Null(refused.RivalFileName);
+        Assert.Equal(refused, tools.SaveVerifiedReplay(started.MatchHandle));
+        Assert.Empty(Directory.EnumerateFiles(temporary.Path, "*", SearchOption.AllDirectories));
         var before = registry.GetResult(started.MatchHandle);
         var moved = registry.PlayMove(
             started.MatchHandle,
@@ -164,12 +175,10 @@ public sealed class AgentHostTests
             null);
         Assert.True(registry.RetainsHandle(retained.MatchHandle));
         Assert.False(registry.RetainsHandle("match_unknown"));
-        Assert.Throws<InvalidOperationException>(() => registry.SaveVerifiedReplay(
-            registry.StartMatch(
-                RunModeCatalog.ClassicId,
-                AgentSeedVisibility.Open,
-                null,
-                null).MatchHandle));
+        var refusal = registry.SaveVerifiedReplay(retained.MatchHandle);
+        Assert.False(refusal.IsSuccess);
+        Assert.Equal(ReplaySaveCode.MatchNotFinished, refusal.Code);
+        Assert.Equal(retained.MatchHandle, refusal.MatchHandle);
     }
 
     [Fact]
@@ -2175,7 +2184,7 @@ public sealed class AgentHostTests
         Assert.NotNull(host.Services);
         Assert.NotNull(defaultHost.Services);
         Assert.Equal("vibesnake-agent-host", Program.HostName);
-        Assert.Equal("0.18.6", Program.HostVersion);
+        Assert.Equal("0.18.7", Program.HostVersion);
         Assert.Throws<ArgumentNullException>(() =>
             Program.CreateHostApplicationBuilder(null!, temporary.Path));
     }
@@ -2797,6 +2806,19 @@ public sealed class AgentHostTests
                 .GetProperty("observation")
                 .GetProperty("gameplay_seed")
                 .GetUInt64());
+
+        var refusedSave = await client.CallToolAsync(
+            "save_verified_replay",
+            new Dictionary<string, object?>
+            {
+                ["matchHandle"] = quotedSeedMatch.StructuredContent!.Value.GetProperty("match_handle").GetString(),
+            },
+            cancellationToken: timeout.Token);
+        Assert.False(refusedSave.IsError ?? false);
+        var refusal = Assert.IsType<JsonElement>(refusedSave.StructuredContent);
+        Assert.Equal(AgentReplaySaveV1.Contract, refusal.GetProperty("schema").GetString());
+        Assert.False(refusal.GetProperty("is_success").GetBoolean());
+        Assert.Equal("match_not_finished", refusal.GetProperty("code").GetString());
 
         var legacyPassport = await client.CallToolAsync(
             "start_lesson",

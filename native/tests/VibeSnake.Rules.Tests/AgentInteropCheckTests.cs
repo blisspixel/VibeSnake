@@ -8,7 +8,7 @@ namespace VibeSnake.Rules.Tests;
 public sealed class AgentInteropCheckTests
 {
     private const string ExpectedHostDigest =
-        "4c6e93f2cf7b4c142a2b374a17f890776bc79c1d6e8874fbcde75344e5e86c9c";
+        "ea725a8bc656c3dc79b2e2891d1e1e35d52a7dbc26d52bf251368894706f8c95";
     private const string ExpectedPluginDigest =
         "36b63fb2d0be8044312b4cfe18b5c62b1ffbffdaf86f9df9fc01172c56dbae25";
 
@@ -306,7 +306,7 @@ public sealed class AgentInteropCheckTests
             Assert.Equal(original, repaired);
             Assert.DoesNotContain((byte)'\r', repaired);
             Assert.Equal((byte)'\n', repaired[^1]);
-            Assert.Equal(8162, repaired.Length);
+            Assert.Equal(8293, repaired.Length);
 
             var second = AgentInteropCheck.WriteDigests(root);
             Assert.True(second.Passed, string.Join(Environment.NewLine, second.Failures));
@@ -323,7 +323,7 @@ public sealed class AgentInteropCheckTests
                 baseline["public_contract_history"]!["host"]!.AsArray()[^1]!["version"] = "0.17.0");
             AssertFailure(
                 AgentInteropCheck.WriteDigests(root),
-                "latest version is '0.17.0', expected '0.18.6'");
+                "latest version is '0.17.0', expected '0.18.7'");
         });
 
         AgentInteropTestRepository.WithTemporaryRepository(root =>

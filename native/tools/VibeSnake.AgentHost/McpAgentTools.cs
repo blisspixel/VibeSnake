@@ -176,7 +176,7 @@ public sealed class McpAgentTools
         Destructive = false,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Explicitly saves a completed match's already-verified agent replay and optional rival replay into Vibe Snake's bounded application-owned replay store. It accepts no path and never overwrites different data.")]
+    [Description("Explicitly saves a completed match's already-verified agent replay and optional rival replay into Vibe Snake's bounded application-owned replay store. An unfinished match returns MatchNotFinished without writing or advancing play. It accepts no path and never overwrites different data.")]
     public AgentReplaySaveV1 SaveVerifiedReplay(
         [Description("Opaque handle returned by start_match.")] string matchHandle) =>
         Execute(() => _registry.SaveVerifiedReplay(matchHandle));
