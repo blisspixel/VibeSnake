@@ -2,7 +2,7 @@
 
 ## Linux source launch
 
-CI runs the bootstrap fixtures and launches `./play.sh` under Xvfb on native Linux ARM64 and x64 runners. Each starts with an empty editor cache, builds from locked packages and must print both the deterministic game hash and the navigation safety marker. This checks the source launcher separately from the three downloadable player targets. It does not qualify physical displays or audio.
+CI runs the bootstrap fixtures and launches `./play.sh --headless -- --smoke-test` with an isolated user directory on native Linux ARM64 and x64 runners. Each starts with an empty editor cache, builds from locked packages and must print both the deterministic game hash and the navigation safety marker. This checks the source launcher separately from the three downloadable player targets. It does not qualify physical displays or audio.
 
 ## Required local checks
 

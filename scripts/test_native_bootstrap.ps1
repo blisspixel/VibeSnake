@@ -112,6 +112,11 @@ Write-Output "GodotVerifiedVersion=fixture"
     $originalPath = $env:PATH
     try {
         $env:PATH = $fixtureRoot
+        $refusal = & $shell -NoProfile -File $launcher --headless -- --smoke-test --smoke-user-data-root=relative 2>&1 | Out-String
+        if ($LASTEXITCODE -eq 0 -or $refusal.Contains("LOCAL_SDK_SELECTED=") -or
+            -not $refusal.Contains("--headless requires")) {
+            throw "Expected headless launch to refuse a relative data root before building: $refusal"
+        }
         $probe = & $shell -NoProfile -File $launcher -- --seed=42 2>&1 | Out-String
         $expectedSdkRoot = Join-Path $launcherRoot ".dotnet"
         if (-not $probe.Contains("LOCAL_SDK_SELECTED=$expectedSdkRoot", [StringComparison]::Ordinal)) {

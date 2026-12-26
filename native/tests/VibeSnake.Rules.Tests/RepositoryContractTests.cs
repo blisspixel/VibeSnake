@@ -484,7 +484,7 @@ public sealed partial class RepositoryContractTests
         Assert.Contains("needs: [quality, native-rules, godot-smoke, release-matrix, linux-source]", ci, StringComparison.Ordinal);
         Assert.Contains("needs.linux-source.result", ci, StringComparison.Ordinal);
         Assert.Contains("ubuntu-24.04-arm", ci, StringComparison.Ordinal);
-        Assert.Contains("xvfb-run -a ./play.sh -- --smoke-test", ci, StringComparison.Ordinal);
+        Assert.Contains("./play.sh --headless -- --smoke-test", ci, StringComparison.Ordinal);
         Assert.Contains("[[ \"${result}\" == \"success\" ]]", ci, StringComparison.Ordinal);
 
         var drift = ReadText(".github/workflows/agent-interop-drift.yml");

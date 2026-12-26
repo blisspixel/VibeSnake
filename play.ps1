@@ -52,6 +52,9 @@ With no arguments, the launcher checks the pinned .NET SDK, installs the pinned 
 Pass game arguments after --:
   ./play.sh -- <game arguments>
 
+For the automated game smoke on a machine without a display:
+  ./play.sh --headless -- --smoke-test --smoke-user-data-root=<temporary-directory>
+
 Post-1.0 agent watch preview (not part of the supported 1.0 release):
   --agent-watch-pipe=<name>
   --agent-watch-token=<token>
@@ -72,6 +75,18 @@ See docs/engineering/AGENT_PLAY.md. From this checkout, the local agent host is:
 $forwardedArguments = @()
 if ($null -ne $args) {
     $forwardedArguments = @($args)
+}
+# Keep the engine flag separate from the game arguments after --.
+$headlessSmoke = $forwardedArguments.Count -gt 0 -and $forwardedArguments[0] -ceq "--headless"
+if ($headlessSmoke) {
+    $rootPrefix = "--smoke-user-data-root="
+    if ($forwardedArguments.Count -ne 4 -or $forwardedArguments[1] -ne "--" -or
+        $forwardedArguments[2] -cne "--smoke-test" -or
+        -not $forwardedArguments[3].StartsWith($rootPrefix, [StringComparison]::Ordinal) -or
+        -not [IO.Path]::IsPathFullyQualified($forwardedArguments[3].Substring($rootPrefix.Length))) {
+        throw "--headless requires -- followed by --smoke-test and an isolated user directory."
+    }
+    $forwardedArguments = @($forwardedArguments | Select-Object -Skip 1)
 }
 # A leading -- means the remaining tokens are game arguments. The same watch
 # flags may also be passed directly. Any other direct flag is reported here.
@@ -148,7 +163,9 @@ if ($LASTEXITCODE -ne 0) {
 & (Join-Path $repositoryRoot "scripts/assert_godot_import.ps1") -GodotExecutable $godotExecutable
 
 $gamePath = Join-Path $repositoryRoot "game"
-if ($forwardedArguments.Count -eq 0) {
+if ($headlessSmoke) {
+    & $godotExecutable --headless --path $gamePath -- @forwardedArguments
+} elseif ($forwardedArguments.Count -eq 0) {
     & $godotExecutable --path $gamePath
 } else {
     & $godotExecutable --path $gamePath -- @forwardedArguments

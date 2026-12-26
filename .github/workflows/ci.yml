@@ -233,7 +233,7 @@ jobs:
           [[ "$(uname -m)" == "$EXPECTED_ARCH" ]]
           pwsh -NoProfile -File scripts/test_native_bootstrap.ps1
           log="$RUNNER_TEMP/source-launch.log"
-          xvfb-run -a ./play.sh -- --smoke-test "--smoke-user-data-root=$(mktemp -d)" 2>&1 | tee "$log"
+          ./play.sh --headless -- --smoke-test "--smoke-user-data-root=$(mktemp -d)" 2>&1 | tee "$log"
           grep -E '^VIBESNAKE_GODOT_SMOKE_OK hash=[0-9a-f]{16}' "$log"
           grep -Fx 'VIBESNAKE_NAVIGATION_SAFETY_OK settings_modals=4 replay_navigation=cancel-current-refresh-durable' "$log"
 
