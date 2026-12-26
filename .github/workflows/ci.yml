@@ -198,6 +198,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  linux-source:
+    name: Source launch on ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+          - os: ubuntu-24.04
+            arch: x86_64
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Check native bootstrap and launch from a fresh checkout
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == "$EXPECTED_ARCH" ]]
+          pwsh -NoProfile -File scripts/test_native_bootstrap.ps1
+          log="$RUNNER_TEMP/source-launch.log"
+          xvfb-run -a ./play.sh -- --smoke-test "--smoke-user-data-root=$(mktemp -d)" 2>&1 | tee "$log"
+          grep -E '^VIBESNAKE_GODOT_SMOKE_OK hash=[0-9a-f]{16}' "$log"
+          grep -Fx 'VIBESNAKE_NAVIGATION_SAFETY_OK settings_modals=4 replay_navigation=cancel-current-refresh-durable' "$log"
+
   godot-smoke:
     name: Native player smoke on ${{ matrix.os }}
     needs: native-rules
@@ -611,13 +650,14 @@ jobs:
   ci-complete:
     name: CI complete
     if: always()
-    needs: [quality, native-rules, godot-smoke, release-matrix]
+    needs: [quality, native-rules, godot-smoke, release-matrix, linux-source]
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
       - name: Require every continuous qualification job
         shell: bash
         env:
+          SOURCE_RESULT: ${{ needs.linux-source.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           NATIVE_RULES_RESULT: ${{ needs.native-rules.result }}
           GODOT_SMOKE_RESULT: ${{ needs.godot-smoke.result }}
@@ -625,6 +665,7 @@ jobs:
         run: |
           set -euo pipefail
           for result in \
+            "${SOURCE_RESULT}" \
             "${QUALITY_RESULT}" \
             "${NATIVE_RULES_RESULT}" \
             "${GODOT_SMOKE_RESULT}" \

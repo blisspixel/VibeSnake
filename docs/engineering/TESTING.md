@@ -1,5 +1,9 @@
 # Testing and Quality Gates
 
+## Linux source launch
+
+CI runs the bootstrap fixtures and launches `./play.sh` under Xvfb on native Linux ARM64 and x64 runners. Each starts with an empty editor cache, builds from locked packages and must print both the deterministic game hash and the navigation safety marker. This checks the source launcher separately from the three downloadable player targets. It does not qualify physical displays or audio.
+
 ## Required local checks
 
 `./scripts/test_native.ps1` includes eight isolated process-policy cases covering literal arguments, concurrent output, nonzero exit, output limits, timeout, descendant termination, inherited pipes, and repeated helper loading. These cases pass on Windows and Linux. Imports, scene smoke, and exports have explicit wall-clock deadlines; retained output is capped at 262,144 decoded characters per stream and any truncation or incomplete drain fails qualification. Process-tree termination applies while the parent is alive; portable reclamation of an already orphaned descendant is not claimed. Fixture cleanup targets only its owned child process.
