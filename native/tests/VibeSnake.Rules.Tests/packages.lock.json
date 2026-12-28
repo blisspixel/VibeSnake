@@ -419,6 +419,7 @@
       "repositorychecks": {
         "type": "Project",
         "dependencies": {
+          "VibeSnake.AgentPlay": "[1.0.0, )",
           "VibeSnake.Persistence": "[1.0.0, )"
         }
       },

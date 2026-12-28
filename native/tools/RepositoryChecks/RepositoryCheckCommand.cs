@@ -749,6 +749,13 @@ public static class RepositoryCheckCommand
             return RunRadioPreview(arguments, standardOutput, standardError);
         }
 
+        if (arguments is not null
+            && arguments.Count > 0
+            && arguments[0] == "rules-step-cost")
+        {
+            return RunRulesStepCost(arguments, standardOutput, standardError);
+        }
+
         if (arguments is null
             || arguments.Count is < 1 or > 2
             || arguments[0] is not ("achievement-candidates" or "all" or "badges" or "core-rules" or "docs" or "external-validation" or "freeze" or "interop" or "inventory" or "inventory-release" or "knowledge" or "last-stand" or "logo" or "manual-matrix" or "materials" or "movement" or "phase-shift" or "rehearsal" or "remaining-powers" or "screenshots" or "shield" or "source" or "stable" or "version"))
@@ -1884,6 +1891,8 @@ public static class RepositoryCheckCommand
             "       RepositoryChecks radio-preview <repository-root> list <directory>");
         writer.WriteLine(
             "       RepositoryChecks radio-preview <repository-root> play <directory> <ffplay>");
+        writer.WriteLine(
+            "       RepositoryChecks rules-step-cost <output> [--steps <n>] [--rounds <n>] [--agent-steps <n>]");
     }
 
     private const string DefaultGameVersion = "0.3.0";
@@ -2700,6 +2709,79 @@ public static class RepositoryCheckCommand
         finally
         {
             ownedClient?.Dispose();
+        }
+    }
+
+    private static int RunRulesStepCost(
+        IReadOnlyList<string> arguments,
+        TextWriter standardOutput,
+        TextWriter standardError)
+    {
+        if (arguments.Count < 2 || arguments.Count % 2 != 0)
+        {
+            WriteUsage(standardError);
+            return 2;
+        }
+
+        if (!TryResolvePath(arguments[1], out var outputPath))
+        {
+            standardError.WriteLine("Rules step cost output path is invalid.");
+            return 2;
+        }
+
+        var steps = RulesStepCostCheck.DefaultStepsPerLength;
+        var rounds = RulesStepCostCheck.DefaultRounds;
+        var agentSteps = RulesStepCostCheck.DefaultAgentSteps;
+        for (var index = 2; index < arguments.Count; index += 2)
+        {
+            var option = arguments[index];
+            var rawValue = arguments[index + 1];
+            if (!TryParseCanonicalInteger(rawValue, out var parsed) || parsed < 1)
+            {
+                standardError.WriteLine($"Invalid integer value for {option}: {rawValue}");
+                return 2;
+            }
+
+            switch (option)
+            {
+                case "--steps":
+                    steps = parsed;
+                    break;
+                case "--rounds":
+                    rounds = parsed;
+                    break;
+                case "--agent-steps":
+                    agentSteps = parsed;
+                    break;
+                default:
+                    WriteUsage(standardError);
+                    return 2;
+            }
+        }
+
+        try
+        {
+            var report = RulesStepCostCheck.Write(outputPath, steps, rounds, agentSteps);
+            var reference = report.GoNoGo.ReferenceVerifyHashShare is { } share
+                ? share.ToString("F3", CultureInfo.InvariantCulture)
+                : "n/a";
+            standardOutput.WriteLine(
+                "Rules step cost benchmark written: output="
+                + outputPath
+                + " config="
+                + report.Environment.BuildConfiguration
+                + " coverage="
+                + (report.Environment.CoverageInstrumentationDetected ? "true" : "false")
+                + " length150_verify_hash_share="
+                + reference
+                + " recommendation="
+                + report.GoNoGo.Recommendation);
+            return 0;
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            standardError.WriteLine("Rules step cost argument out of range: " + StrictJsonFile.SingleLine(exception.Message));
+            return 2;
         }
     }
 
